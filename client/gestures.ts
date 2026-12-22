@@ -61,6 +61,11 @@ export function attachGestures(box: HTMLElement, { zoom, anchorAt, width, onStar
     change(current, zoomSpan(current.span, current.size, direction, anchorAt(event.clientX), current.min));
   }, { signal, passive: false });
 
+  // En Safari el pellizco llega además como un gesto propio, que ampliaría la página entera.
+  for (const name of ['gesturestart', 'gesturechange']) {
+    box.addEventListener(name, (event) => zoom() && event.preventDefault(), { signal, passive: false });
+  }
+
   let pinch: { distance: number; anchor: number; span: Span } | null = null;
   const distance = (touches: TouchList): number =>
     Math.hypot(touches[0]!.clientX - touches[1]!.clientX, touches[0]!.clientY - touches[1]!.clientY);

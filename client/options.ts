@@ -1,11 +1,19 @@
 // Aspecto de cada gráfico en ECharts.
 
-import type { AccountSeries, Pace, Series, Span } from './calc.ts';
+import type { AccountSeries, MonthFlow, Pace, Series, Span, Stream } from './calc.ts';
 import { shareOf, sum } from './calc.ts';
 import { longMonth, percent, shortMonth } from './format.ts';
 import type { Money } from './format.ts';
 import { colorOf } from './theme.ts';
 import type { Theme } from './theme.ts';
+
+const lineStyle = (points: number) => ({ type: 'line', symbol: 'circle', symbolSize: 8, showSymbol: points === 1 });
+
+const percentAxis = (axis: object & { axisLabel: object }, max?: number) => ({
+  ...axis,
+  max,
+  axisLabel: { ...axis.axisLabel, formatter: (value: number) => percent(value) },
+});
 
 interface TooltipRow {
   color?: string;
@@ -34,6 +42,15 @@ function tooltipBox(title: string, rows: TooltipRow[]): HTMLElement {
   return box;
 }
 
+const tooltipStyle = (theme: Theme) => ({
+  confine: true,
+  // ECharts no parte las líneas: un nombre largo ensancharía la página en el móvil.
+  extraCssText: 'white-space: normal; max-width: min(24rem, calc(100vw - 3rem));',
+  backgroundColor: theme.surface,
+  borderColor: theme.axis,
+  textStyle: { color: theme.text, fontSize: 13 },
+});
+
 function base(theme: Theme, labels: string[], money: Money, title: (index: number) => string, rows: (index: number) => TooltipRow[]) {
   return {
     animationDuration: 250,
@@ -41,12 +58,7 @@ function base(theme: Theme, labels: string[], money: Money, title: (index: numbe
     grid: { left: 4, right: 24, top: 16, bottom: 4, containLabel: true },
     tooltip: {
       trigger: 'axis',
-      confine: true,
-      // ECharts no parte las líneas: un nombre largo ensancharía la página en el móvil.
-      extraCssText: 'white-space: normal; max-width: min(24rem, calc(100vw - 3rem));',
-      backgroundColor: theme.surface,
-      borderColor: theme.axis,
-      textStyle: { color: theme.text, fontSize: 13 },
+      ...tooltipStyle(theme),
       formatter: (points: { dataIndex: number }[]) => {
         const index = points[0]!.dataIndex;
         return tooltipBox(title(index), rows(index));
@@ -68,7 +80,13 @@ function base(theme: Theme, labels: string[], money: Money, title: (index: numbe
   };
 }
 
-export function spendingOption(months: string[], series: Series[], theme: Theme, money: Money) {
+export interface SpendingStyle {
+  lines: boolean;
+  // Cada mes suma 100 %, contando solo lo positivo.
+  share: boolean;
+}
+
+export function spendingOption(months: string[], series: Series[], { lines, share }: SpendingStyle, theme: Theme, money: Money) {
   const total = months.map((_, index) => sum(series.map((item) => item.values[index]!)));
   const common = base(theme, months.map(shortMonth), money, (index) => longMonth(months[index]!), (index) => {
     const rows: TooltipRow[] = series
@@ -87,19 +105,20 @@ export function spendingOption(months: string[], series: Series[], theme: Theme,
     }
     return rows;
   });
+  const valuesOf = (item: Series): number[] =>
+    share ? item.values.map((value, index) => shareOf(value, series.map((other) => other.values[index]!)) ?? 0) : item.values;
+  const shadow = { axisPointer: { type: 'shadow', shadowStyle: { color: theme.muted, opacity: 0.12 } } };
   return {
     ...common,
-    tooltip: { ...common.tooltip, axisPointer: { type: 'shadow', shadowStyle: { color: theme.muted, opacity: 0.12 } } },
-    series: series.map((item) => ({
-      id: item.id,
-      name: item.name,
-      type: 'bar',
-      stack: 'gasto',
-      barMaxWidth: 90,
-      cursor: 'pointer',
-      data: item.values,
-      itemStyle: { color: colorOf(theme, item.color), borderColor: theme.surface, borderWidth: 1 },
-    })),
+    ...(share && { yAxis: percentAxis(common.yAxis, lines ? undefined : 1) }),
+    tooltip: { ...common.tooltip, ...(!lines && shadow) },
+    series: series.map((item) => {
+      const color = colorOf(theme, item.color);
+      const shared = { id: item.id, name: item.name, cursor: 'pointer', data: valuesOf(item), color };
+      return lines
+        ? { ...shared, ...lineStyle(months.length), triggerLineEvent: true, lineStyle: { width: 2.5 } }
+        : { ...shared, type: 'bar', stack: 'gasto', barMaxWidth: 90, itemStyle: { color, borderColor: theme.surface, borderWidth: 1 } };
+    }),
   };
 }
 
@@ -138,29 +157,256 @@ export function paceOption(pace: Pace, days: Span, thisMonth: string, theme: The
   };
 }
 
-export function netWorthOption(months: string[], accounts: AccountSeries[], total: number[], theme: Theme, money: Money) {
+// Con `split`, lo que se tiene y lo que se debe van por separado (PAT-1).
+export function netWorthOption(months: string[], accounts: AccountSeries[], total: number[], split: boolean, theme: Theme, money: Money) {
   const main = theme.series[0]!;
+  const part = (sign: 1 | -1): number[] =>
+    months.map((_, index) => sum(accounts.map((account) => account.values[index]!).filter((value) => value * sign > 0)));
+  const owned = part(1);
+  const owed = part(-1);
   const common = base(theme, months.map(shortMonth), money, (index) => longMonth(months[index]!), (index) => [
     { color: main, name: 'Total', value: money.full(total[index]!) },
+    ...(split
+      ? [
+          { color: theme.series[2]!, name: 'Lo que tienes', value: money.full(owned[index]!) },
+          { color: theme.series[1]!, name: 'Lo que debes', value: money.full(owed[index]!) },
+        ]
+      : []),
     ...accounts
       .filter((account) => account.values[index] !== 0)
       .map((account) => ({ name: account.name, value: money.full(account.values[index]!) })),
   ]);
   return {
     ...common,
-    xAxis: { ...common.xAxis, boundaryGap: total.length === 1 },
+    xAxis: { ...common.xAxis, boundaryGap: split || total.length === 1 },
     series: [
+      ...(split
+        ? [
+            { id: 'owned', name: 'Lo que tienes', type: 'bar', stack: 'patrimonio', barMaxWidth: 60, data: owned, color: theme.series[2]! },
+            { id: 'owed', name: 'Lo que debes', type: 'bar', stack: 'patrimonio', barMaxWidth: 60, data: owed, color: theme.series[1]! },
+          ]
+        : []),
       {
         id: 'total',
-        type: 'line',
+        ...lineStyle(total.length),
         data: total,
         color: main,
-        showSymbol: total.length === 1,
-        symbol: 'circle',
-        symbolSize: 8,
         lineStyle: { width: 3 },
-        areaStyle: { opacity: 0.12 },
+        ...(!split && { areaStyle: { opacity: 0.12 } }),
       },
     ],
+  };
+}
+
+// ---------- Distribución ----------
+
+export interface Slice {
+  id: string;
+  name: string;
+  color: number | null;
+  amount: number;
+}
+
+// Texto claro u oscuro, lo que mejor contraste con el color de fondo.
+function inkOn(color: string): string {
+  const [red, green, blue] = [1, 3, 5].map((start) => (parseInt(color.slice(start, start + 2), 16) / 255) ** 2.2) as [number, number, number];
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue > 0.18 ? '#17181a' : '#ffffff';
+}
+
+const sliceTooltip = (theme: Theme, slices: Slice[], money: Money) => ({
+  trigger: 'item',
+  ...tooltipStyle(theme),
+  formatter: ({ data }: { data: { id?: string } }) => {
+    const slice = slices.find((item) => item.id === data.id);
+    if (!slice) return '';
+    const share = shareOf(slice.amount, slices.map((item) => item.amount));
+    return tooltipBox(slice.name, [{ color: colorOf(theme, slice.color), name: 'Gasto', value: `${money.full(slice.amount)} · ${percent(share ?? 0)}` }]);
+  },
+});
+
+export function donutOption(slices: Slice[], theme: Theme, money: Money) {
+  return {
+    animationDuration: 250,
+    tooltip: sliceTooltip(theme, slices, money),
+    title: {
+      text: money.short(sum(slices.map((slice) => slice.amount))),
+      left: 'center',
+      top: 'middle',
+      textStyle: { color: theme.text, fontSize: 24, fontWeight: 600, fontFamily: 'system-ui, sans-serif' },
+    },
+    series: [
+      {
+        id: 'donut',
+        type: 'pie',
+        radius: ['58%', '94%'],
+        cursor: 'pointer',
+        label: { show: false },
+        itemStyle: { borderColor: theme.surface, borderWidth: 2 },
+        emphasis: { scale: false },
+        data: slices.map((slice) => ({ id: slice.id, name: slice.name, value: slice.amount, itemStyle: { color: colorOf(theme, slice.color) } })),
+      },
+    ],
+  };
+}
+
+export function mosaicOption(slices: Slice[], theme: Theme, money: Money) {
+  return {
+    animationDuration: 250,
+    tooltip: sliceTooltip(theme, slices, money),
+    series: [
+      {
+        id: 'mosaic',
+        type: 'treemap',
+        left: 0,
+        right: 0,
+        top: 0,
+        bottom: 0,
+        roam: false,
+        nodeClick: false,
+        breadcrumb: { show: false },
+        itemStyle: { borderColor: theme.surface, gapWidth: 2, borderWidth: 0 },
+        data: slices.map((slice) => {
+          const color = colorOf(theme, slice.color);
+          return {
+            id: slice.id,
+            name: slice.name,
+            value: slice.amount,
+            itemStyle: { color },
+            label: { color: inkOn(color), fontSize: 13, lineHeight: 18, overflow: 'truncate', formatter: `${slice.name}\n${money.short(slice.amount)}` },
+          };
+        }),
+      },
+    ],
+  };
+}
+
+// ---------- Flujo ----------
+
+export function incomeOption(months: string[], flow: MonthFlow, theme: Theme, money: Money) {
+  const [income, spending] = [theme.series[2]!, theme.series[1]!];
+  const common = base(theme, months.map(shortMonth), money, (index) => longMonth(months[index]!), (index) => [
+    { color: income, name: 'Ingresos', value: money.full(flow.income[index]!) },
+    { color: spending, name: 'Gastos', value: money.full(flow.spending[index]!) },
+    { color: theme.text, name: 'Resultado', value: money.full(flow.net[index]!) },
+    ...(flow.aside[index] !== 0 ? [{ name: 'Aparte del gasto', value: money.full(flow.aside[index]!) }] : []),
+  ]);
+  const bar = { type: 'bar', barMaxWidth: 40, barGap: '8%', cursor: 'pointer' };
+  return {
+    ...common,
+    series: [
+      { ...bar, id: 'in', data: flow.income, color: income },
+      { ...bar, id: 'out', data: flow.spending, color: spending },
+      { ...lineStyle(months.length), id: 'net', data: flow.net, color: theme.text, silent: true, lineStyle: { width: 2 } },
+    ],
+  };
+}
+
+export function rateOption(months: string[], rates: (number | null)[], overall: number | null, theme: Theme, money: Money) {
+  const color = theme.series[2]!;
+  const text = (rate: number | null): string => (rate === null ? 'Sin ingresos' : percent(rate));
+  const common = base(theme, months.map(shortMonth), money, (index) => longMonth(months[index]!), (index) => [
+    { color, name: 'Ahorrado', value: text(rates[index]!) },
+  ]);
+  // Un mes casi sin ingresos daría una caída enorme que aplastaría los demás: se dibuja hasta -100 %.
+  const drawn = rates.map((rate) => (rate === null ? null : Math.max(-1, rate)));
+  return {
+    ...common,
+    yAxis: percentAxis(common.yAxis),
+    series: [
+      {
+        ...lineStyle(months.length),
+        id: 'rate',
+        data: drawn,
+        color,
+        lineStyle: { width: 3 },
+        areaStyle: { opacity: 0.12 },
+        ...(overall !== null && {
+          markLine: {
+            silent: true,
+            symbol: 'none',
+            lineStyle: { color: theme.muted, type: [6, 4], width: 1.5 },
+            label: { show: false },
+            data: [{ yAxis: Math.max(-1, overall) }],
+          },
+        }),
+      },
+    ],
+  };
+}
+
+export function pathOption(path: { from: Stream[]; to: Stream[]; total: number }, colors: Map<string, string>, narrow: boolean, theme: Theme, money: Money) {
+  const nodes = [
+    ...path.from.map((item) => ({ ...item, side: 'from' })),
+    ...path.to.map((item) => ({ ...item, side: 'to' })),
+  ];
+  const nameFor = (side: string, id: string): string => `${side}:${id}`;
+  const shown = (name: string) => nodes.find((node) => nameFor(node.side, node.id) === name);
+  const center = 'center:';
+  return {
+    animationDuration: 250,
+    tooltip: {
+      trigger: 'item',
+      ...tooltipStyle(theme),
+      formatter: ({ data }: { data: { name?: string; source?: string; target?: string } }) => {
+        const node = shown(data.name ?? (data.source === center ? data.target! : data.source!));
+        return node
+          ? tooltipBox(node.name, [{ name: 'Importe', value: `${money.full(node.amount)} · ${percent(node.amount / path.total)}` }])
+          : tooltipBox('Todo el dinero', [{ name: 'Importe', value: money.full(path.total) }]);
+      },
+    },
+    series: [
+      {
+        id: 'path',
+        type: 'sankey',
+        // La suya dura un segundo y mientras tanto no se ven los nombres.
+        animation: false,
+        left: 0,
+        right: narrow ? 128 : 230,
+        top: 8,
+        bottom: 8,
+        nodeWidth: 12,
+        // Deja sitio a las dos líneas de texto de los grupos pequeños.
+        nodeGap: 34,
+        draggable: false,
+        layoutIterations: 0,
+        cursor: 'pointer',
+        emphasis: { focus: 'none' },
+        label: {
+          color: theme.text,
+          fontSize: 13,
+          lineHeight: 17,
+          width: narrow ? 118 : 215,
+          overflow: 'break',
+          formatter: ({ name }: { name: string }) => {
+            const node = shown(name);
+            return node ? `${node.name}\n${money.short(node.amount)}` : '';
+          },
+        },
+        lineStyle: { color: 'target', opacity: 0.35, curveness: 0.5 },
+        data: [
+          ...nodes.map((node) => ({
+            name: nameFor(node.side, node.id),
+            itemStyle: { color: colors.get(node.id) ?? theme.other, borderWidth: 0 },
+          })),
+          { name: center, itemStyle: { color: theme.text, borderWidth: 0 } },
+        ],
+        links: [
+          ...path.from.map((item) => ({ source: nameFor('from', item.id), target: center, value: item.amount, lineStyle: { color: 'source' } })),
+          ...path.to.map((item) => ({ source: center, target: nameFor('to', item.id), value: item.amount })),
+        ],
+      },
+    ],
+  };
+}
+
+export function ageOption(months: string[], ages: (number | null)[], theme: Theme, money: Money) {
+  const color = theme.series[6]!;
+  const common = base(theme, months.map(shortMonth), money, (index) => longMonth(months[index]!), (index) => [
+    { color, name: 'Edad del dinero', value: ages[index] === null ? 'Sin dato' : `${ages[index]} días` },
+  ]);
+  return {
+    ...common,
+    yAxis: { ...common.yAxis, axisLabel: { color: theme.muted, formatter: (value: number) => `${value} d` } },
+    series: [{ ...lineStyle(months.length), id: 'age', data: ages, color, lineStyle: { width: 3 }, areaStyle: { opacity: 0.12 } }],
   };
 }

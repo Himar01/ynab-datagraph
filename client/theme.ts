@@ -33,15 +33,16 @@ const DARK: Theme = {
 
 export const colorOf = (theme: Theme, slot: number | null): string => (slot === null ? theme.other : theme.series[slot]!);
 
-const dark = window.matchMedia('(prefers-color-scheme: dark)');
-
-export function useTheme(): Theme {
-  const isDark = useSyncExternalStore(
-    (notify) => {
-      dark.addEventListener('change', notify);
-      return () => dark.removeEventListener('change', notify);
-    },
-    () => dark.matches,
-  );
-  return isDark ? DARK : LIGHT;
+// Un hook por consulta: `matchMedia` avisa solo cuando cambia el resultado.
+function mediaHook(query: string): () => boolean {
+  const media = window.matchMedia(query);
+  const subscribe = (notify: () => void) => {
+    media.addEventListener('change', notify);
+    return () => media.removeEventListener('change', notify);
+  };
+  return () => useSyncExternalStore(subscribe, () => media.matches);
 }
+
+const useDark = mediaHook('(prefers-color-scheme: dark)');
+export const useNarrow = mediaHook('(max-width: 48rem)');
+export const useTheme = (): Theme => (useDark() ? DARK : LIGHT);

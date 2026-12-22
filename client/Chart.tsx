@@ -5,19 +5,23 @@ import { init } from '/vendor/echarts-6.1.0/echarts.esm.min.js';
 import { attachGestures } from './gestures.ts';
 import type { Zoom } from './gestures.ts';
 
-interface ChartClick {
+export interface ChartClick {
   dataIndex: number;
   seriesId: string;
+  // Lo que se pasó como dato, con su identificador si lo tiene.
+  data: { id?: string; name?: string; target?: string } | number | null;
 }
 
 interface Props {
   label: string;
   option: object;
   zoom?: Zoom;
+  // En píxeles, si depende de los datos. Sin ella manda la hoja de estilos.
+  height?: number;
   onClick?: (event: ChartClick) => void;
 }
 
-export function Chart({ label, option, zoom, onClick }: Props) {
+export function Chart({ label, option, zoom, height, onClick }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const chart = useRef<any>(null);
   const latest = useRef({ zoom, onClick });
@@ -61,5 +65,5 @@ export function Chart({ label, option, zoom, onClick }: Props) {
     chart.current.setOption(option, { notMerge: true });
   }, [option]);
 
-  return <div ref={box} className="chart" role="img" aria-label={label} />;
+  return <div ref={box} className="chart" style={{ height }} role="img" aria-label={label} />;
 }
