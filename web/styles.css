@@ -1,0 +1,85 @@
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#f6f6f3, #161716);
+  --surface: light-dark(#ffffff, #202220);
+  --text: light-dark(#1c1e1c, #eceeea);
+  --muted: light-dark(#5d625d, #a3a9a2);
+  --line: light-dark(#e2e4de, #343734);
+  --accent: light-dark(#1f6b4a, #7cc9a2);
+  --on-accent: light-dark(#ffffff, #10261b);
+  --bad: light-dark(#a3281f, #f0958c);
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--text);
+  font: 1rem/1.5 system-ui, sans-serif;
+}
+
+main {
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 1.5rem 1rem 3rem;
+}
+
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+h1 { margin: 0; font-size: 1.375rem; line-height: 1.3; }
+h2 { margin: 0 0 0.5rem; font-size: 1rem; }
+p { margin: 0; }
+section { margin-top: 2rem; }
+a { color: var(--accent); }
+.muted { color: var(--muted); font-size: 0.875rem; }
+
+button {
+  min-height: 2.75rem;
+  padding: 0 1.125rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+button:hover { filter: brightness(1.1); }
+button:disabled { opacity: 0.6; cursor: default; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+.notice {
+  margin-bottom: 0.75rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--surface);
+}
+.error { color: var(--bad); }
+
+.total h2 { margin-bottom: 0; }
+#net-worth {
+  font-size: 2.25rem;
+  font-weight: 650;
+  line-height: 1.2;
+}
+
+ul { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.amount { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.negative { color: var(--bad); }

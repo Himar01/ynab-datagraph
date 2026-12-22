@@ -32,8 +32,8 @@ const source =
 const sync = new SyncService(writer, source);
 
 const server = createApp({ reader, sync, auth, allowedHosts: config.allowedHosts, webDir: config.webDir });
-server.listen(config.port, () => {
-  console.log(`Escuchando en el puerto ${config.port} (${config.ynab === null ? 'datos ficticios' : 'YNAB'})`);
+server.listen(config.port, config.host, () => {
+  console.log(`Escuchando en http://${config.host}:${config.port} (${config.ynab === null ? 'datos ficticios' : 'YNAB'})`);
 });
 
 void sync.sync();

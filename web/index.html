@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>YNAB Datagraph</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <h1 id="plan">YNAB Datagraph</h1>
+        <p id="synced" class="muted" role="status">Cargando…</p>
+      </div>
+      <button id="refresh" type="button">Actualizar</button>
+    </header>
+
+    <p id="demo" class="notice" hidden>Estás viendo datos ficticios. No hay ninguna cuenta de YNAB conectada.</p>
+    <p id="connect" class="notice" hidden>La app no está conectada a YNAB. <a href="/oauth/start">Autorizar acceso de solo lectura</a></p>
+    <p id="error" class="notice error" role="alert" hidden></p>
+
+    <div id="content" hidden>
+      <section class="total">
+        <h2>Patrimonio neto</h2>
+        <p id="net-worth"></p>
+      </section>
+      <section>
+        <h2>Cuentas</h2>
+        <ul id="accounts"></ul>
+      </section>
+      <section>
+        <h2>Comprobación de datos</h2>
+        <p id="check"></p>
+        <p id="range" class="muted"></p>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

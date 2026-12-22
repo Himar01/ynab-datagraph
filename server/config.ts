@@ -6,6 +6,8 @@ export interface YnabConfig {
 }
 
 export interface Config {
+  // Por defecto solo se puede abrir desde el propio equipo. En Docker se cambia a 0.0.0.0.
+  host: string;
   port: number;
   dataDir: string;
   webDir: string;
@@ -33,9 +35,10 @@ export function loadConfig(env: Env): Config {
   }
 
   return {
+    host: env.HOST || '127.0.0.1',
     port,
     dataDir: env.DATA_DIR || './data',
-    webDir: env.WEB_DIR || './dist/web',
+    webDir: env.WEB_DIR || './web',
     allowedHosts,
     ynab:
       mode === 'demo'
