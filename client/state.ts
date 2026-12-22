@@ -3,29 +3,28 @@
 
 import { ORDERS } from './calc.ts';
 import type { By, GroupBy, Kind, Order } from './calc.ts';
+import { LENGTHS, clipPeriod, presetPeriod, readPeriod, samePeriod } from './period.ts';
+import type { Period } from './period.ts';
 
 export const SECTIONS = ['resumen', 'gastos', 'flujo', 'patrimonio', 'movimientos', 'ajustes'] as const;
 export type Section = (typeof SECTIONS)[number];
 
-export const TABS = ['', 'evo', 'comp', 'cal', 'plan'] as const;
-export type Tab = (typeof TABS)[number];
+// Pestañas de cada sección. La vacía es la primera: Distribución en Gastos, y el historial en Ajustes.
+export const SPENDING_TABS = ['', 'evo', 'comp', 'cal', 'plan'] as const;
+export const SETTINGS_TABS = ['', 'mov', 'own'] as const;
+export type Tab = (typeof SPENDING_TABS)[number] | (typeof SETTINGS_TABS)[number];
 
 const FORMS = ['', 'donut', 'map', 'lines', 'split'] as const;
 export type Form = (typeof FORMS)[number];
 
-// Duraciones que se pueden elegir, en meses. 0 es todo.
-export const LENGTHS = [1, 6, 12, 24, 0];
-
 export interface View {
   s: Section;
-  // Último mes. Vacío es el actual, así que un favorito no se queda anclado.
-  m: string;
+  // Meses que acaban en el actual; así un favorito no se queda anclado. -1 es lo normal en cada vista.
   n: number;
-  // Tramo de meses al hacer zoom.
-  z: string;
+  // Fechas elegidas en el calendario. Mandan sobre `n`.
+  r: string;
   xa: string[];
   xc: string[];
-  // Pestaña de Gastos. Vacía es Distribución.
   tab: Tab;
   // Forma del gráfico. Vacía son barras.
   v: Form;
@@ -42,21 +41,23 @@ export interface View {
   off: string[];
   k: Kind;
   q: string;
-  // Columna por la que se ordena; con «-» delante, de mayor a menor.
-  ord: Order | `-${Order}`;
+  // Columna por la que se ordena; con «-» delante, de mayor a menor. Vacío es lo normal en cada lista.
+  ord: '' | Order | `-${Order}`;
   grp: GroupBy;
+  // Cuenta elegida al comparar con YNAB.
+  a: string;
   t: string[];
 }
 
 export const START: View = {
-  s: 'resumen', m: '', n: 1, z: '', xa: [], xc: [],
+  s: 'resumen', n: -1, r: '', xa: [], xc: [],
   tab: '', v: '', pct: 0, cmp: '', d: 0, l: '', g: '', c: '', p: '', by: '', o: 0, off: [], k: '',
-  q: '', ord: '-date', grp: '', t: [],
+  q: '', ord: '', grp: '', a: '', t: [],
 };
 
 // Lo que solo tiene sentido dentro de la vista actual.
 export const LOCAL: Partial<View> = {
-  z: '', tab: '', v: '', pct: 0, cmp: '', d: 0, q: '', ord: '-date', grp: '', l: '', g: '', c: '', p: '', by: '', o: 0, off: [], k: '',
+  tab: '', v: '', pct: 0, cmp: '', d: 0, q: '', ord: '', grp: '', a: '', l: '', g: '', c: '', p: '', by: '', o: 0, off: [], k: '',
 };
 
 export function readView(hash: string): View {
@@ -66,14 +67,15 @@ export function readView(hash: string): View {
   const oneOf = <T extends string | number>(value: T, allowed: readonly T[], fallback: T): T =>
     allowed.includes(value) ? value : fallback;
   const page = Number(text('o'));
+  const section = oneOf(text('s') as Section, SECTIONS, START.s);
+  const tabs: readonly Tab[] = section === 'gastos' ? SPENDING_TABS : section === 'ajustes' ? SETTINGS_TABS : [''];
   return {
-    s: oneOf(text('s') as Section, SECTIONS, START.s),
-    m: /^\d{4}-(0[1-9]|1[0-2])$/.test(text('m')) ? text('m') : '',
+    s: section,
     n: params.has('n') ? oneOf(Number(text('n')), LENGTHS, START.n) : START.n,
-    z: /^\d{4}-\d{2}\.\d{4}-\d{2}$/.test(text('z')) ? text('z') : '',
+    r: readPeriod(text('r')) ? text('r') : '',
     xa: list('xa'),
     xc: list('xc'),
-    tab: oneOf(text('tab') as Tab, TABS, ''),
+    tab: oneOf(text('tab') as Tab, tabs, ''),
     v: oneOf(text('v') as Form, FORMS, ''),
     pct: text('pct') === '1' ? 1 : 0,
     cmp: text('cmp') === 'year' ? 'year' : '',
@@ -87,8 +89,9 @@ export function readView(hash: string): View {
     off: list('off'),
     k: oneOf(text('k') as Kind, ['', 'in', 'out'], ''),
     q: text('q').slice(0, 100),
-    ord: oneOf(text('ord') as View['ord'], ORDERS.flatMap((order) => [order, `-${order}`] as const), START.ord),
+    ord: oneOf(text('ord') as View['ord'], ['', ...ORDERS.flatMap((order) => [order, `-${order}`] as const)], ''),
     grp: oneOf(text('grp') as GroupBy, ['', 'month', 'category', 'payee', 'account'], ''),
+    a: text('a'),
     t: list('t'),
   };
 }
@@ -101,3 +104,26 @@ export function writeView(view: View): string {
   }
   return `#${params}`;
 }
+
+// ---------- Fechas ----------
+
+// Los gráficos que comparan meses empiezan con un año; el registro de una cuenta, con todo; lo demás, con el mes actual.
+export function lengthOf(view: View): number {
+  if (view.n >= 0) return view.n;
+  if (view.s === 'ajustes') return 0;
+  return view.s === 'flujo' || view.s === 'patrimonio' || (view.s === 'gastos' && view.tab === 'evo') ? 12 : 1;
+}
+
+export function periodOf(view: View, span: Period): Period {
+  const chosen = readPeriod(view.r);
+  return (chosen && clipPeriod(chosen, span)) ?? presetPeriod(lengthOf(view), span);
+}
+
+// Si coincide con un atajo se guarda como atajo: al cambiar de mes seguirá al día.
+export function withPeriod(period: Period, span: Period): Pick<View, 'n' | 'r'> {
+  const preset = LENGTHS.find((length) => samePeriod(presetPeriod(length, span), period));
+  return preset === undefined ? { n: -1, r: `${period.from}.${period.to}` } : { n: preset, r: '' };
+}
+
+// Para los enlaces a otra vista que deben enseñar las mismas fechas.
+export const samePeriodAs = (view: View): Pick<View, 'n' | 'r'> => ({ n: lengthOf(view), r: view.r });

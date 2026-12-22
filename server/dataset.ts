@@ -20,7 +20,7 @@ export interface AccountData {
   name: string;
   type: string;
   onBudget: boolean;
-  // Suma de sus movimientos en cada mes.
+  // Suma de sus movimientos de cada día.
   changes: Record<string, number>;
 }
 
@@ -94,12 +94,11 @@ const ACCOUNTS_SQL = `
   SELECT id, name, type, on_budget FROM accounts ORDER BY closed, on_budget DESC, name`;
 
 const CHANGES_SQL = `
-  SELECT t.account_id, substr(t.date, 1, 7) AS month, SUM(t.amount) AS amount
+  SELECT t.account_id, t.date, SUM(t.amount) AS amount
   FROM transactions t
   JOIN accounts a ON a.id = t.account_id AND a.deleted = 0
   WHERE t.deleted = 0 AND t.date <= ?
-  GROUP BY t.account_id, month
-  ORDER BY month`;
+  GROUP BY t.account_id, t.date`;
 
 // Las categorías internas y las de pago de tarjeta no son del plan de gasto.
 const PLAN_SQL = `
@@ -137,7 +136,7 @@ export function loadDataset(db: DatabaseSync, today: string): Dataset {
   }
   for (const row of db.prepare(CHANGES_SQL).all(today) as Row[]) {
     const account = accounts.get(String(row.account_id));
-    if (account) account.changes[String(row.month)] = Number(row.amount);
+    if (account) account.changes[String(row.date)] = Number(row.amount);
   }
 
   const accountPosition = new Map([...accounts.keys()].map((id, position) => [id, position]));

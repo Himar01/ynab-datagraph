@@ -4,10 +4,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  ROOT, asideGroups, biggestChanges, breakdown, classesOf, compareMonths, dailySpending, groupFlows, moneyPath, monthFlow,
-  monthSummary, movements, planOf, rowsBy, savingsRate, searchFlows, sortFlows, spendingIn, sum, usedShare,
+  ROOT, asideGroups, biggestChanges, breakdown, classesOf, comparePeriods, dailySpending, editedFields, groupFlows, inPeriod,
+  moneyPath, monthFlow, monthSummary, movements, planOf, rowsBy, savingsRate, searchFlows, sortFlows, spendingIn, sum, usedShare,
 } from '../client/calc.ts';
 import type { Model } from '../client/calc.ts';
+import { comparison, readPeriod, slotsOf, wholeMonths } from '../client/period.ts';
 import { buildDemoPlan } from '../server/demo.ts';
 import { MONTH, TODAY, move, withPlan } from './helpers-plan.ts';
 
@@ -38,12 +39,16 @@ test('GAS-3: con el mes a medias se comparan los mismos días', () => {
     move('2026-12-10', -120, comida),
   ];
   withPlan({ transactions }, (model) => {
-    const rows = (month: string, other: string) =>
-      compareMonths(model, model.flows, ROOT, 'category', month, other)?.map((row) => [row.id, row.before, row.now, row.change]) ?? null;
-    assert.deepEqual(rows(MONTH, '2026-11'), [['comida', 100, 120, 20], ['luz', 30, 0, -30]]);
-    assert.deepEqual(rows(MONTH, '2025-12'), [['comida', 0, 120, 120], ['luz', 10, 0, -10]]);
-    assert.deepEqual(rows('2026-11', '2026-10'), [['comida', 0, 600, 600], ['luz', 0, 30, 30]]);
-    assert.equal(rows('2026-11', '2025-11'), null);
+    const rows = (first: string, last: string, kind: '' | 'year' = '') => {
+      const compared = comparison(wholeMonths(first, last), kind, model.span, model.today);
+      return compared && comparePeriods(model, model.flows, ROOT, 'category', compared.now, compared.before).map((row) => [row.id, row.before, row.now, row.change]);
+    };
+    assert.deepEqual(rows(MONTH, MONTH), [['comida', 100, 120, 20], ['luz', 30, 0, -30]]);
+    assert.deepEqual(rows(MONTH, MONTH, 'year'), [['comida', 0, 120, 120], ['luz', 10, 0, -10]]);
+    assert.deepEqual(rows('2026-11', '2026-11'), [['comida', 0, 600, 600], ['luz', 0, 30, 30]]);
+    assert.equal(rows('2026-11', '2026-11', 'year'), null);
+    // Dos meses con los dos anteriores: noviembre y diciembre hasta el día 15, con septiembre y octubre hasta el 15.
+    assert.deepEqual(rows('2026-11', MONTH), [['comida', 0, 720, 720], ['luz', 0, 30, 30]]);
   });
 });
 
@@ -62,13 +67,15 @@ test('GAS-5: excedida es la que tiene el disponible en negativo', () => {
   const month = {
     month: '2026-12-01', income: 0, budgeted: 0, activity: 0, to_be_budgeted: 0, age_of_money: 41, deleted: false,
     // La luz gasta más de lo asignado, pero tenía dinero de otros meses.
-    categories: [category('comida', 100, -130, -30), category('luz', 10, -40, 50), category('invertir', 0, 0, 0)],
+    categories: [category('comida', 100, -130, -30), category('luz', 10, -40, 50), category('invertir', 90, -60, 900), category('nada', 0, 0, 0)],
   };
-  withPlan({ months: [month] }, (model) => {
+  const categories = ['comida', 'luz', 'invertir', 'nada'].map((id) => category(id, 0, 0, 0));
+  withPlan({ categories, months: [month] }, (model) => {
     const { over, within } = planOf(model, MONTH, []);
     assert.deepEqual(over.map((row) => [row.categoryId, row.assigned, row.spent, row.available]), [['comida', 100, 130, -30]]);
-    assert.deepEqual(within.map((row) => row.categoryId), ['luz']);
-    assert.equal(usedShare(within[0]!), 40 / 90);
+    // De mayor a menor gasto (CAL-10), y sin las que están a cero.
+    assert.deepEqual(within.map((row) => row.categoryId), ['invertir', 'luz']);
+    assert.equal(usedShare(within[1]!), 40 / 90);
     assert.equal(planOf(model, MONTH, ['casa']).over.length, 0);
     assert.deepEqual(model.ageOfMoney, { '2026-12': 41 });
   });
@@ -82,11 +89,12 @@ test('AJU-1: lo que va aparte no es gasto, pero se puede ver', () => {
   withPlan({ transactions }, (model) => assert.equal(monthSummary(model, model.flows, MONTH).spending, 450));
   withPlan({ transactions }, (model) => {
     assert.equal(monthSummary(model, model.flows, MONTH).spending, 300);
-    assert.deepEqual(asideGroups(model, model.flows, [MONTH]), [{ id: 'futuro', name: 'Futuro', total: 150, ever: 250 }]);
+    assert.deepEqual(asideGroups(model, model.flows, wholeMonths(MONTH)), [{ id: 'futuro', name: 'Futuro', total: 150, ever: 250 }]);
     const flow = monthFlow(model.flows, [MONTH]);
     assert.deepEqual([flow.income, flow.spending, flow.aside, flow.net], [[1000], [300], [150], [700]]);
-    assert.equal(movements(model.flows, ROOT, '', [MONTH]).total, 1000 - 300 - 150);
-    assert.equal(movements(model.flows, ROOT, 'out', [MONTH]).total, -300);
+    const inside = inPeriod(model.flows, wholeMonths(MONTH));
+    assert.equal(movements(inside, ROOT, '').total, 1000 - 300 - 150);
+    assert.equal(movements(inside, ROOT, 'out').total, -300);
     assert.equal(sum(spendingIn(model.flows, { ...ROOT, group: 'futuro' }).map((item) => item.amount)), 250);
     assert.equal(breakdown(model, model.flows, ROOT, 'category', [MONTH], 0).series.length, 1);
   }, ASIDE);
@@ -114,7 +122,7 @@ test('FLU-3: los dos lados del recorrido suman lo mismo, también con devolucion
   ];
   for (const [transactions, from, to] of cases) {
     withPlan({ transactions }, (model) => {
-      const path = moneyPath(model, model.flows, [MONTH]);
+      const path = moneyPath(model, model.flows);
       assert.deepEqual(path.from.map((item) => [item.id, item.amount]), from);
       assert.deepEqual(path.to.map((item) => [item.id, item.amount]), to);
       assert.equal(sum(path.from.map((item) => item.amount)), path.total);
@@ -134,7 +142,7 @@ test('MOV-1 a MOV-3: buscar, ordenar y agrupar conservan la suma', () => {
     move('2026-12-05', 100, ingreso), move('2026-12-06', -20, { ...comida, account_id: 'tarjeta' }),
   ];
   withPlan({ transactions }, (model) => {
-    const { list, total } = movements(model.flows, ROOT, '', model.months);
+    const { list, total } = movements(model.flows, ROOT, '');
     const found = (query: string) => searchFlows(list, query).map((flow) => flow.amount);
     assert.deepEqual(found('cafe nandu'), [10]);
     assert.deepEqual(found('OTONO luz'), [30]);
@@ -163,35 +171,57 @@ test('RES-6: los pagos programados salen con su importe y sin transferencias pro
   });
 });
 
-test('CAL-7: todas las secciones dan el mismo gasto con cualquier filtro y con grupos aparte', () => {
+test('CAL-7: todas las secciones dan el mismo gasto con cualquier filtro, fechas y grupos aparte', () => {
   const plan = buildDemoPlan(new Date(`${TODAY}T00:00:00Z`));
   const check = (model: Model): void => {
-    for (const flows of [model.flows, model.flows.filter((flow) => flow.accountName !== 'Cuenta corriente')]) {
-      for (const month of model.months) {
-        const spending = monthSummary(model, flows, month).spending;
+    const days = ['2026-08-03.2026-08-17', '2026-08-28.2026-11-05', '2026-12-10.2026-12-15'].map((text) => readPeriod(text)!);
+    for (const all of [model.flows, model.flows.filter((flow) => flow.accountName !== 'Cuenta corriente')]) {
+      for (const period of [...model.months.map((month) => wholeMonths(month)), ...days, model.span]) {
+        const flows = inPeriod(all, period);
+        const slots = slotsOf(period).map((slot) => slot.id);
+        // La suma directa, sin ninguna de las funciones que se comprueban.
+        const spending = sum(all.filter((flow) => flow.date >= period.from && flow.date <= period.to && !flow.isIncome && !flow.isAside).map((flow) => flow.amount));
+        const name = `${period.from} ${period.to}`;
         for (const by of ['class', 'group', 'category', 'payee'] as const) {
           for (const size of [2, 7, 20]) {
             let total = 0;
             for (let page = 0; ; page++) {
-              const { series } = breakdown(model, flows, ROOT, by, [month], page, size);
+              const { series } = breakdown(model, flows, ROOT, by, slots, page, size);
               total += sum(series.filter((item) => item.id !== 'other').map((item) => item.total));
               if (!series.some((item) => item.id === 'other')) break;
             }
-            assert.equal(total, spending, `${by} ${month} ${size}`);
+            assert.equal(total, spending, `${by} ${name} ${size}`);
           }
         }
-        const flow = monthFlow(flows, [month]);
-        const path = moneyPath(model, flows, [month]);
-        const table = rowsBy(spendingIn(flows, ROOT), [month], (item) => [item.groupId, item.groupId]);
-        assert.equal(flow.spending[0], spending);
-        assert.equal(sum(dailySpending(flows, ROOT, month)), spending);
-        assert.equal(sum(table.map((row) => row.values[0]!)), spending);
-        assert.equal(movements(flows, ROOT, 'out', [month]).total, 0 - spending);
-        assert.equal(movements(flows, ROOT, '', [month]).total, flow.net[0]! - flow.aside[0]!);
-        assert.equal(sum(path.from.map((item) => item.amount)), path.total);
+        const flow = monthFlow(flows, slots);
+        const path = moneyPath(model, flows);
+        const table = rowsBy(spendingIn(flows, ROOT), slots, (item) => [item.groupId, item.groupId]);
+        assert.equal(sum(flow.spending), spending, name);
+        assert.equal(sum(table.flatMap((row) => row.values)), spending, name);
+        assert.equal(movements(flows, ROOT, 'out').total, 0 - spending, name);
+        assert.equal(movements(flows, ROOT, '').total, sum(flow.net) - sum(flow.aside), name);
+        assert.equal(sum(path.from.map((item) => item.amount)), path.total, name);
+        assert.equal(sum(comparePeriods(model, all, ROOT, 'group', period, period).map((row) => row.now)), spending, name);
+      }
+      for (const month of model.months) {
+        const spending = monthSummary(model, all, month).spending;
+        assert.equal(sum(dailySpending(all, ROOT, month)), spending);
+        assert.equal(sum(monthFlow(all, [month]).spending), spending);
       }
     }
   };
   withPlan(plan, check);
   withPlan(plan, check, { aside: [plan.category_groups!.at(-1)!.id], classNames: {} });
+});
+
+test('ACT-4: de un movimiento editado se dice solo lo que cambia', () => {
+  const before = { id: 'a', date: '2026-12-01', amount: -20, payee: 'Tienda', category: 'Comida', account: 'Banco', memo: '' };
+  assert.deepEqual(editedFields(before, { ...before, amount: -25, memo: 'Cena' }), [
+    { name: 'Importe', before: -20, after: -25 }, { name: 'Nota', before: '', after: 'Cena' },
+  ]);
+  const split = { ...before, category: 'Comida + Luz', parts: [{ category: 'Comida', amount: -5 }, { category: 'Luz', amount: -15 }] };
+  assert.deepEqual(editedFields(split, { ...split, parts: [{ category: 'Comida', amount: -8 }, { category: 'Luz', amount: -12 }] }), [
+    { name: 'Comida', before: -5, after: -8 }, { name: 'Luz', before: -15, after: -12 },
+  ]);
+  assert.deepEqual(editedFields(before, split), [{ name: 'Categoría', before: 'Comida', after: 'Comida + Luz' }]);
 });

@@ -43,6 +43,33 @@ function mediaHook(query: string): () => boolean {
   return () => useSyncExternalStore(subscribe, () => media.matches);
 }
 
-const useDark = mediaHook('(prefers-color-scheme: dark)');
+const useSystemDark = mediaHook('(prefers-color-scheme: dark)');
 export const useNarrow = mediaHook('(max-width: 48rem)');
-export const useTheme = (): Theme => (useDark() ? DARK : LIGHT);
+
+// ---------- Aspecto elegido (CAL-6) ----------
+
+export const APPEARANCES = ['auto', 'light', 'dark'] as const;
+export type Appearance = (typeof APPEARANCES)[number];
+
+// Se recuerda solo en este dispositivo. `web/aspecto.js` lo aplica antes de dibujar nada, para que no haya un destello.
+const APPEARANCE_KEY = 'aspecto';
+const watchers = new Set<() => void>();
+const watch = (notify: () => void) => {
+  watchers.add(notify);
+  return () => watchers.delete(notify);
+};
+const readAppearance = (): Appearance => APPEARANCES.find((item) => item === localStorage.getItem(APPEARANCE_KEY)) ?? 'auto';
+
+export const useAppearance = (): Appearance => useSyncExternalStore(watch, readAppearance);
+
+export function setAppearance(next: Appearance): void {
+  localStorage.setItem(APPEARANCE_KEY, next);
+  document.documentElement.style.colorScheme = next === 'auto' ? '' : next;
+  for (const notify of watchers) notify();
+}
+
+export function useTheme(): Theme {
+  const systemDark = useSystemDark();
+  const chosen = useAppearance();
+  return (chosen === 'auto' ? systemDark : chosen === 'dark') ? DARK : LIGHT;
+}

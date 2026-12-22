@@ -1,4 +1,7 @@
+import type { ChangeCounts } from '../server/changes.ts';
 import type { CurrencyFormat } from '../server/ynab/types.ts';
+import { daysInMonth, isWhole, monthOf } from './period.ts';
+import type { Period, Slot } from './period.ts';
 
 export interface Money {
   full: (amount: number) => string;
@@ -38,3 +41,63 @@ export const monthName = (month: string): string => monthDate(month).toLocaleDat
 
 export const percent = (value: number): string =>
   value.toLocaleString('es-ES', { style: 'percent', maximumFractionDigits: 0 });
+
+export const plural = (count: number, one: string, many: string): string => `${count.toLocaleString('es-ES')} ${count === 1 ? one : many}`;
+
+// ---------- Fechas elegidas ----------
+
+const monthOnly = (month: string): string => monthDate(month).toLocaleDateString('es-ES', { month: 'short' });
+const isOneMonth = (period: Period): boolean => isWhole(period) && monthOf(period.from) === monthOf(period.to);
+
+function ends({ from, to }: Period): [string, string] {
+  const [first, last] = [from.slice(0, 4), to.slice(0, 4)];
+  if (!isWhole({ from, to }) && monthOf(from) === monthOf(to)) return [String(Number(from.slice(8))), longDate(to)];
+  const name = (date: string): string => (isWhole({ from, to }) ? monthOnly(monthOf(date)) : shortDate(date));
+  return first === last ? [name(from), `${name(to)} de ${last}`] : [`${name(from)} ${first}`, `${name(to)} ${last}`];
+}
+
+export function periodText(period: Period): string {
+  if (isOneMonth(period)) return longMonth(monthOf(period.from));
+  return period.from === period.to ? longDate(period.from) : ends(period).join(' a ');
+}
+
+// Para usarlo dentro de una frase: «de diciembre de 2026», «del 3 al 17 de agosto de 2026».
+export function ofPeriod(period: Period): string {
+  if (isOneMonth(period)) return `de ${periodText(period)}`;
+  if (period.from === period.to) return `del ${periodText(period)}`;
+  const [from, to] = ends(period);
+  return isWhole(period) ? `de ${from} a ${to}` : `del ${from} al ${to}`;
+}
+
+export const inPeriodText = (period: Period): string => (isOneMonth(period) ? `en ${periodText(period)}` : ofPeriod(period));
+
+const isDay = (slot: Slot): boolean => slot.id.length === 10;
+
+// Los meses que las fechas elegidas no incluyen enteros llevan un asterisco (INT-17).
+export const slotShort = (slot: Slot): string => (isDay(slot) ? shortDate(slot.id) : `${shortMonth(slot.id)}${slot.cut ? '*' : ''}`);
+export const slotLong = (slot: Slot): string =>
+  isDay(slot) ? longDate(slot.id) : `${longMonth(slot.id)}${slot.cut ? ` (días ${Number(slot.from.slice(8))} a ${Number(slot.to.slice(8))} de ${daysInMonth(slot.id)})` : ''}`;
+
+// ---------- Actualizaciones ----------
+
+const AGO = new Intl.RelativeTimeFormat('es-ES');
+
+export function agoText(then: string, now: number): string {
+  const minutes = Math.floor((now - Date.parse(then)) / 60_000);
+  if (minutes < 1) return 'ahora mismo';
+  if (minutes < 60) return AGO.format(-minutes, 'minute');
+  return minutes < 24 * 60 ? AGO.format(-Math.floor(minutes / 60), 'hour') : AGO.format(-Math.floor(minutes / (24 * 60)), 'day');
+}
+
+export const dateTime = (when: string): string =>
+  new Date(when).toLocaleString('es-ES', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+// «3 movimientos nuevos, 1 editado y 2 asignaciones» (ACT-3).
+export function changesText({ added, edited, removed, assigned, downloaded }: ChangeCounts): string {
+  if (downloaded > 0) return `Descarga completa: ${plural(downloaded, 'movimiento', 'movimientos')}`;
+  const moves = ([[added, 'nuevo'], [edited, 'editado'], [removed, 'borrado']] as const)
+    .filter(([count]) => count > 0)
+    .map(([count, name], index) => plural(count, index === 0 ? `movimiento ${name}` : name, index === 0 ? `movimientos ${name}s` : `${name}s`));
+  const all = [...moves, ...(assigned > 0 ? [plural(assigned, 'asignación', 'asignaciones')] : [])];
+  return all.length === 0 ? 'Todo al día, sin cambios' : new Intl.ListFormat('es-ES').format(all);
+}

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- Un sobre de presupuesto del que salen barras: el dinero repartido en sobres, hecho gráfico. -->
+  <rect width="32" height="32" rx="7.5" fill="#17181a"/>
+  <rect x="7" y="13" width="5" height="11" rx="1.2" fill="#338ced"/>
+  <rect x="13.5" y="9" width="5" height="15" rx="1.2" fill="#f47230"/>
+  <rect x="20" y="4.5" width="5" height="19.5" rx="1.2" fill="#00b894"/>
+  <path d="M4.5 16.2 16 22.6l11.5-6.4v8.6a2.7 2.7 0 0 1-2.7 2.7H7.2a2.7 2.7 0 0 1-2.7-2.7z" fill="#fff"/>
+</svg>

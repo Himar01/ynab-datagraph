@@ -6,6 +6,8 @@ import type { DatabaseSync } from 'node:sqlite';
 
 import { loadDataset } from './dataset.ts';
 import { VisibleError } from './errors.ts';
+import type { HistoryStore } from './history.ts';
+import { loadRegister } from './movements.ts';
 import { overview } from './queries.ts';
 import type { SettingsStore } from './settings.ts';
 import type { SyncService } from './sync.ts';
@@ -16,9 +18,10 @@ export interface AppParts {
   sync: SyncService;
   auth: YnabAuth | null;
   settings: SettingsStore;
+  history: HistoryStore;
   allowedHosts: string[];
   webDir: string;
-  version: string | null;
+  version: string;
 }
 
 const CONTENT_TYPES: Record<string, string> = {
@@ -96,7 +99,6 @@ async function handle(
 
   switch (url.pathname) {
     case '/api/overview':
-      parts.sync.syncIfStale();
       return sendJson(response, {
         mode: parts.auth === null ? 'demo' : 'ynab',
         connected: parts.auth?.connected ?? true,
@@ -108,7 +110,19 @@ async function handle(
     case '/api/data':
       return sendJson(response, { ...loadDataset(parts.reader, localDate()), settings: parts.settings.read() });
 
-    // Lee los cambios de YNAB y actualiza la copia local. No envía nada a YNAB.
+    // Todos los movimientos de una cuenta, como en YNAB.
+    case '/api/register':
+      return sendJson(response, loadRegister(parts.reader, url.searchParams.get('account') ?? ''));
+
+    // Sin `id`, la lista de actualizaciones con cambios; con él, el detalle de una.
+    case '/api/history': {
+      const id = url.searchParams.get('id');
+      if (id === null) return sendJson(response, parts.history.list());
+      const changes = parts.history.read(Number(id));
+      return changes === null ? sendText(response, 404, 'No encontrado.') : sendJson(response, changes);
+    }
+
+    // Lee los cambios de YNAB y actualiza la copia local. No envía nada a YNAB. Es lo único que pide datos a YNAB.
     case '/api/sync':
       return sendJson(response, await parts.sync.sync(url.searchParams.get('full') === '1'));
 
@@ -123,7 +137,6 @@ async function handle(
       const state = url.searchParams.get('state');
       if (code === null || state === null) return sendText(response, 400, 'YNAB no ha concedido el acceso.');
       await parts.auth.finishLogin(code, state);
-      void parts.sync.sync();
       return redirect(response, '/');
     }
 

@@ -225,7 +225,9 @@ const ASSIGNED: Record<string, number> = {
   [TRANSPORT]: 100_000, [LEISURE]: 40_000, [CLOTHES]: 45_000, [TRAVEL]: 100_000, [INVESTING]: 100_000,
 };
 
-function buildMonths(months: string[], transactions: Transaction[], subtransactions: SubTransaction[]): Month[] {
+function buildMonths(
+  months: string[], transactions: Transaction[], subtransactions: SubTransaction[], assigned = new Map<string, number>(),
+): Month[] {
   const dates = new Map(transactions.map((transaction) => [transaction.id, transaction.date]));
   const activity = new Map<string, number>();
   const lines = [
@@ -244,7 +246,7 @@ function buildMonths(months: string[], transactions: Transaction[], subtransacti
     const amountOf = (category: string): number => activity.get(`${month.slice(0, 7)} ${category}`) ?? 0;
     const categories: Category[] = GROUPS.flatMap(([groupId, , internal, items]) =>
       items.map(([id, name]) => {
-        const budgeted = internal ? 0 : ASSIGNED[id]!;
+        const budgeted = internal ? 0 : (assigned.get(`${month} ${id}`) ?? ASSIGNED[id]!);
         // Como en YNAB, lo que sobra pasa al mes siguiente y lo que falta no.
         const balance = internal ? 0 : Math.max(0, balances.get(id) ?? 0) + budgeted + amountOf(id);
         balances.set(id, balance);
@@ -267,14 +269,19 @@ function buildMonths(months: string[], transactions: Transaction[], subtransacti
   });
 }
 
-// Imita las sincronizaciones de YNAB: la primera devuelve todo y las siguientes, un café nuevo.
+// Imita las respuestas de YNAB: la primera devuelve todo y las siguientes, solo lo que cambia.
+// Por turnos: altas, una edición y asignaciones; nada; y un traspaso nuevo con un borrado.
 export class DemoSource implements PlanSource {
   readonly ready = true;
+  readonly minIntervalMs = 0;
   readonly #plan: Plan;
+  readonly #today: string;
+  readonly #assigned = new Map<string, number>();
   #knowledge = 1;
 
   constructor(today: Date = new Date()) {
     this.#plan = buildDemoPlan(today);
+    this.#today = isoDate(today);
   }
 
   async choosePlan(): Promise<string> {
@@ -284,25 +291,55 @@ export class DemoSource implements PlanSource {
   async load(_planId: string, knowledge: number | null): Promise<PlanExport> {
     if (knowledge === null) return { plan: this.#plan, server_knowledge: this.#knowledge };
 
-    this.#knowledge += 1;
-    const account = this.#plan.accounts!.find((item) => item.id === CHECKING)!;
-    const amount = -1_800;
-    account.balance += amount;
-    account.cleared_balance += amount;
-    const coffee: Transaction = {
-      ...this.#plan.transactions!.at(-1)!,
-      id: demoId(900_000 + this.#knowledge),
-      amount,
-      account_id: CHECKING,
-      category_id: RESTAURANTS,
-      transfer_account_id: null,
-      transfer_transaction_id: null,
-    };
-    this.#plan.transactions!.push(coffee);
+    const turn = this.#knowledge++ % 3;
+    const changed = turn === 1 ? this.#editSome() : turn === 0 ? this.#moveSome() : [];
+    if (changed.length === 0) return { plan: { id: PLAN_ID, name: this.#plan.name }, server_knowledge: this.#knowledge };
+
+    const { transactions, subtransactions, accounts, months } = this.#plan;
+    for (const account of accounts!) {
+      account.balance = transactions!.filter((item) => item.account_id === account.id).reduce((sum, item) => sum + item.amount, 0);
+      account.cleared_balance = account.balance;
+    }
+    this.#plan.months = buildMonths(months!.map((month) => month.month), transactions!, subtransactions!, this.#assigned);
     return {
-      plan: { id: this.#plan.id, name: this.#plan.name, accounts: [account], transactions: [coffee] },
+      plan: { id: PLAN_ID, name: this.#plan.name, accounts, months: this.#plan.months, transactions: changed },
       server_knowledge: this.#knowledge,
     };
+  }
+
+  #add(account: string, category: string | null, amount: number, like: string): Transaction {
+    const model = this.#plan.transactions!.findLast((item) => item.category_id === like)!;
+    const added: Transaction = {
+      ...model, id: demoId(900_000 + this.#plan.transactions!.length), date: this.#today, amount, account_id: account, category_id: category,
+    };
+    this.#plan.transactions!.push(added);
+    return added;
+  }
+
+  #editSome(): Transaction[] {
+    const edited = this.#plan.transactions!.findLast((item) => item.category_id === GROCERIES)!;
+    edited.amount -= 5_000;
+    const month = `${this.#today.slice(0, 7)}-01`;
+    for (const [category, extra] of [[TRAVEL, 50_000], [LEISURE, 20_000]] as const) {
+      const key = `${month} ${category}`;
+      this.#assigned.set(key, (this.#assigned.get(key) ?? ASSIGNED[category]!) + extra);
+    }
+    return [
+      edited, this.#add(CARD, RESTAURANTS, -18_500, RESTAURANTS), this.#add(CHECKING, TRANSPORT, -42_300, TRANSPORT), this.#add(CARD, LEISURE, -9_900, LEISURE),
+    ];
+  }
+
+  #moveSome(): Transaction[] {
+    const [out, into] = this.#plan.transactions!.filter((item) => item.transfer_account_id === SAVINGS || item.account_id === SAVINGS).slice(-2);
+    const position = this.#plan.transactions!.findLastIndex((item) => item.category_id === LEISURE);
+    const [removed] = this.#plan.transactions!.splice(position, 1);
+    const id = 950_000 + this.#knowledge * 2;
+    const pair: Transaction[] = [
+      { ...out!, id: demoId(id), date: this.#today, amount: -60_000, transfer_transaction_id: demoId(id + 1) },
+      { ...into!, id: demoId(id + 1), date: this.#today, amount: 60_000, transfer_transaction_id: demoId(id) },
+    ];
+    this.#plan.transactions!.push(...pair);
+    return [...pair, { ...removed!, deleted: true }];
   }
 }
 

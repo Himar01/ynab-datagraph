@@ -1,18 +1,22 @@
 import type { DatabaseSync } from 'node:sqlite';
 
+import { countChanges, fullDownload, watchChanges } from './changes.ts';
+import type { ChangeCounts, Changes } from './changes.ts';
 import { getMeta, saveExport } from './db.ts';
 import { VisibleError } from './errors.ts';
 import { YnabError } from './ynab/read-client.ts';
 import type { YnabReader } from './ynab/read-client.ts';
 import type { PlanExport } from './ynab/types.ts';
 
-const STALE_MS = 15 * 60_000;
+// YNAB admite 200 peticiones por hora.
 const MIN_INTERVAL_MS = 30_000;
 const RATE_LIMIT_PAUSE_MS = 15 * 60_000;
 
 // De dónde salen los datos: YNAB o el generador de datos ficticios.
 export interface PlanSource {
   readonly ready: boolean;
+  // Espera mínima entre dos actualizaciones, si no es la normal.
+  readonly minIntervalMs?: number;
   choosePlan(savedPlanId: string | null): Promise<string>;
   load(planId: string, knowledge: number | null): Promise<PlanExport>;
 }
@@ -57,17 +61,25 @@ export interface SyncStatus {
   error: string | null;
 }
 
+export interface SyncResult extends SyncStatus {
+  // `null` si no se ha llegado a actualizar: ha fallado, no hay conexión o se acaba de hacer.
+  changes: ChangeCounts | null;
+}
+
+// Solo pide datos cuando el usuario pulsa «Actualizar» (ACT-1): aquí no hay ningún temporizador.
 export class SyncService {
   readonly #db: DatabaseSync;
   readonly #source: PlanSource;
+  readonly #record: (changes: Changes, at: Date) => void;
   readonly #now: () => number;
-  #running: Promise<void> | null = null;
+  #running: Promise<ChangeCounts | null> | null = null;
   #notBefore = 0;
   #error: string | null = null;
 
-  constructor(db: DatabaseSync, source: PlanSource, now: () => number = Date.now) {
+  constructor(db: DatabaseSync, source: PlanSource, record: (changes: Changes, at: Date) => void, now: () => number = Date.now) {
     this.#db = db;
     this.#source = source;
+    this.#record = record;
     this.#now = now;
   }
 
@@ -81,31 +93,34 @@ export class SyncService {
 
   // Si ya hay una sincronización en marcha, se espera a esa en lugar de lanzar otra.
   // `full` vuelve a descargar todo el plan.
-  async sync(full = false): Promise<SyncStatus> {
+  async sync(full = false): Promise<SyncResult> {
     if (this.#running === null && this.#source.ready && this.#now() >= this.#notBefore) {
-      this.#notBefore = this.#now() + MIN_INTERVAL_MS;
+      this.#notBefore = this.#now() + (this.#source.minIntervalMs ?? MIN_INTERVAL_MS);
       this.#running = this.#run(full).finally(() => {
         this.#running = null;
       });
     }
-    await this.#running;
-    return this.status();
+    const changes = await this.#running;
+    return { ...this.status(), changes };
   }
 
-  syncIfStale(): void {
-    const syncedAt = getMeta(this.#db, 'synced_at');
-    if (syncedAt === null || this.#now() - Date.parse(syncedAt) > STALE_MS) void this.sync();
-  }
-
-  async #run(full: boolean): Promise<void> {
+  async #run(full: boolean): Promise<ChangeCounts | null> {
     try {
       const savedPlanId = getMeta(this.#db, 'plan_id');
       const planId = await this.#source.choosePlan(savedPlanId);
       const saved = planId === savedPlanId ? getMeta(this.#db, 'server_knowledge') : null;
       const knowledge = full || saved === null ? null : Number(saved);
       const data = await this.#source.load(planId, knowledge);
-      saveExport(this.#db, data, knowledge === null, new Date(this.#now()));
+      const now = new Date(this.#now());
+      const compare = knowledge === null ? () => fullDownload(this.#db) : watchChanges(this.#db, data.plan);
+      let counts: ChangeCounts | null = null;
+      saveExport(this.#db, data, knowledge === null, now, () => {
+        const changes = compare();
+        counts = countChanges(changes);
+        if (Object.values(counts).some((count) => count > 0)) this.#record(changes, now);
+      });
       this.#error = null;
+      return counts;
     } catch (error) {
       if (error instanceof YnabError && error.status === 429) {
         this.#notBefore = this.#now() + RATE_LIMIT_PAUSE_MS;
@@ -114,8 +129,9 @@ export class SyncService {
         this.#error = error.message;
       } else {
         console.error('Error al sincronizar:', error);
-        this.#error = 'No se ha podido sincronizar. El detalle está en el registro del contenedor.';
+        this.#error = 'No se ha podido actualizar. El detalle está en el registro del contenedor.';
       }
+      return null;
     }
   }
 }

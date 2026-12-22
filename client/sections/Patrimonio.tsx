@@ -3,11 +3,13 @@ import { useMemo, useState } from 'react';
 import type { OverviewResponse } from '../api.ts';
 import { netWorth, totals } from '../calc.ts';
 import { Chart } from '../Chart.tsx';
-import { longDate, longMonth, shortMonth } from '../format.ts';
+import { longDate, longMonth, plural, slotShort } from '../format.ts';
 import type { Money } from '../format.ts';
 import { ageOption, netWorthOption } from '../options.ts';
-import { ChartOrTable, Legend, Segmented, monthZoom, plural } from '../parts.tsx';
+import { ChartOrTable, Legend } from '../parts.tsx';
 import type { SectionProps } from '../parts.tsx';
+import { monthSlots } from '../period.ts';
+import { Segmented } from '../pieces.tsx';
 import { useTheme } from '../theme.ts';
 import { go } from '../useView.ts';
 
@@ -28,18 +30,21 @@ const ACCOUNT_TYPES: Record<string, string> = {
 };
 
 export function Patrimonio(props: SectionProps & { overview: OverviewResponse }) {
-  const { model, view, money, months, overview } = props;
-  const zoom = monthZoom(props, months);
+  const { model, view, money, overview } = props;
+  // El futuro no tiene saldo.
+  const slots = useMemo(() => props.slots.filter((slot) => slot.from <= model.today), [props.slots, model]);
+  const byDay = slots[0]!.id.length === 10;
   const theme = useTheme();
   const [showEmpty, setShowEmpty] = useState(false);
-  const accounts = useMemo(() => netWorth(model, months, view.xa), [model, months, view.xa]);
+  const accounts = useMemo(() => netWorth(model, slots.map((slot) => slot.to), view.xa), [model, slots, view.xa]);
   const visible = useMemo(() => accounts.filter((account) => !view.off.includes(account.id)), [accounts, view.off]);
-  const total = useMemo(() => totals(visible, months.length), [visible, months]);
+  const total = useMemo(() => totals(visible, slots.length), [visible, slots]);
   const split = view.v === 'split';
-  const option = useMemo(() => netWorthOption(months, visible, total, split, theme, money), [months, visible, total, split, theme, money]);
+  const option = useMemo(() => netWorthOption(slots, visible, total, split, theme, money), [slots, visible, total, split, theme, money]);
 
   const last = (account: { values: number[] }): number => account.values.at(-1)!;
   const change = total.at(-1)! - total[0]!;
+  const since = byDay ? `el ${longDate(slots[0]!.id)}` : `en ${longMonth(slots[0]!.id)}`;
   const empty = accounts.filter((account) => last(account) === 0).length;
   // Primero lo que se tiene y después lo que se debe, cada uno de mayor a menor.
   const listed = accounts
@@ -51,22 +56,20 @@ export function Patrimonio(props: SectionProps & { overview: OverviewResponse })
   return (
     <>
       <h1>
-        {months.at(-1) === model.current ? 'Tienes' : 'Tenías'} {money.short(total.at(-1)!)}
+        {slots.at(-1)!.to >= model.today ? 'Tienes' : 'Tenías'} {money.short(total.at(-1)!)}
       </h1>
       <p className="muted lead-small">
-        {months.length > 1 &&
-          (change === 0 ? `Igual que en ${longMonth(months[0]!)}.` : `${money.short(Math.abs(change))} ${change > 0 ? 'más' : 'menos'} que en ${longMonth(months[0]!)}.`)}
+        {slots.length > 1 && (change === 0 ? `Igual que ${since}.` : `${money.short(Math.abs(change))} ${change > 0 ? 'más' : 'menos'} que ${since}.`)}
         {view.xc.length > 0 && ' El filtro de categorías no afecta al patrimonio.'}
       </p>
       <div className="split">
         <ChartOrTable
           id="patrimonio"
           view={view}
-          zoom={zoom}
-          chart={<Chart label="Patrimonio al final de cada mes" option={option} zoom={zoom} />}
-          head={['Mes', ...inTable.map((account) => account.name), 'Total']}
-          rows={months
-            .map((month, index) => [shortMonth(month), ...inTable.map((account) => money.full(account.values[index]!)), money.full(total[index]!)])
+          chart={<Chart label={`Patrimonio al final de cada ${byDay ? 'día' : 'mes'}`} option={option} />}
+          head={[byDay ? 'Día' : 'Mes', ...inTable.map((account) => account.name), 'Total']}
+          rows={slots
+            .map((slot, index) => [slotShort(slot), ...inTable.map((account) => money.full(account.values[index]!)), money.full(total[index]!)])
             .reverse()}
         >
           <Segmented
@@ -110,29 +113,36 @@ export function Patrimonio(props: SectionProps & { overview: OverviewResponse })
 }
 
 function AgeOfMoney(props: SectionProps) {
-  const { model, view, money, months } = props;
-  const zoom = monthZoom(props, months);
+  const { model, view, money, period } = props;
   const theme = useTheme();
-  const ages = useMemo(() => months.map((month) => model.ageOfMoney[month] ?? null), [model, months]);
-  const option = useMemo(() => ageOption(months, ages, theme, money), [months, ages, theme, money]);
+  // YNAB la da por meses enteros.
+  const slots = useMemo(() => monthSlots(period).map((slot) => ({ ...slot, cut: false })), [period]);
+  const ages = useMemo(() => slots.map((slot) => model.ageOfMoney[slot.id] ?? null), [model, slots]);
+  const option = useMemo(() => ageOption(slots, ages, theme, money), [slots, ages, theme, money]);
   const last = ages.findLast((age) => age !== null);
   if (last === undefined) return null;
+  const note = (
+    <p className="muted">
+      Unos <b>{plural(last!, 'día', 'días')}</b> desde que entra hasta que sale, según YNAB. Cuantos más, más margen tienes.
+      {(view.xa.length > 0 || view.xc.length > 0) && ' Los filtros no le afectan.'}
+    </p>
+  );
   return (
     <section className="card age">
       <h2>¿Cuánto tarda mi dinero en gastarse?</h2>
-      <ChartOrTable
-        id="edad"
-        view={view}
-        zoom={zoom}
-        chart={<Chart label="Edad del dinero de cada mes, en días" option={option} zoom={zoom} />}
-        head={['Mes', 'Días']}
-        rows={months.map((month, index) => [shortMonth(month), ages[index] === null ? 'Sin dato' : String(ages[index])]).reverse()}
-      >
-        <p className="muted">
-          Unos <b>{plural(last!, 'día', 'días')}</b> desde que entra hasta que sale, según YNAB. Cuantos más, más margen tienes.
-          {(view.xa.length > 0 || view.xc.length > 0) && ' Los filtros no le afectan.'}
-        </p>
-      </ChartOrTable>
+      {slots.length === 1 ? (
+        note
+      ) : (
+        <ChartOrTable
+          id="edad"
+          view={view}
+          chart={<Chart label="Edad del dinero de cada mes, en días" option={option} />}
+          head={['Mes', 'Días']}
+          rows={slots.map((slot, index) => [slotShort(slot), ages[index] === null ? 'Sin dato' : String(ages[index])]).reverse()}
+        >
+          {note}
+        </ChartOrTable>
+      )}
     </section>
   );
 }

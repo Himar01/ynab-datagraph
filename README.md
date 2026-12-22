@@ -2,7 +2,7 @@
 
 Aplicación web personal con gráficos sobre tus datos de [YNAB](https://www.ynab.com). Funciona en tu propio servidor, se abre desde el PC o el móvil y **solo lee**: no puede modificar nada en YNAB.
 
-> **Estado:** en desarrollo. Probada con datos ficticios; la conexión con una cuenta real de YNAB todavía no se ha comprobado.
+> **Estado:** conectada con YNAB y en uso. Las mejoras de la segunda fase siguen en construcción.
 
 ## Qué muestra
 
@@ -71,9 +71,10 @@ No uses un token personal (Personal Access Token): da acceso completo, y la app 
 ## Cómo se actualizan los datos
 
 - La primera vez descarga el plan completo. Después pide a YNAB solo los cambios.
-- Lo hace al arrancar, cada hora, al abrir la página si han pasado más de 15 minutos y con el botón **Actualizar**, con un mínimo de 30 segundos entre veces.
+- Solo lo hace al pulsar **Actualizar**, con un mínimo de 30 segundos entre veces. Arriba se lee cuánto hace de la última.
+- Al terminar, un aviso dice cuántos movimientos y asignaciones han cambiado. El detalle queda en **Ajustes → Historial de cambios**.
 - Los gráficos y filtros usan la copia local, sin llamar a YNAB.
-- La copia se puede borrar: se vuelve a descargar. `ajustes.sqlite` no, porque solo está ahí.
+- La copia se puede borrar: se vuelve a descargar. `ajustes.sqlite` no: tus ajustes y el historial solo están ahí.
 - Si YNAB no responde, se siguen viendo los últimos datos guardados.
 
 ## Seguridad y privacidad

@@ -203,7 +203,8 @@ function setMeta(db: DatabaseSync, key: string, value: string): void {
 
 // Guarda una respuesta de YNAB. Los datos y el número de versión van en la misma transacción:
 // si algo falla, no se guarda nada y la próxima sincronización vuelve a pedir esos cambios.
-export function saveExport(db: DatabaseSync, data: PlanExport, full: boolean, now: Date): void {
+// `beforeCommit` se ejecuta con todo guardado y aún sin confirmar: si falla, tampoco se guardan los datos.
+export function saveExport(db: DatabaseSync, data: PlanExport, full: boolean, now: Date, beforeCommit?: () => void): void {
   const { plan } = data;
   inTransaction(db, () => {
     if (full) {
@@ -216,6 +217,7 @@ export function saveExport(db: DatabaseSync, data: PlanExport, full: boolean, no
     if (plan.currency_format) setMeta(db, 'currency_format', JSON.stringify(plan.currency_format));
     setMeta(db, 'server_knowledge', String(data.server_knowledge));
     setMeta(db, 'synced_at', now.toISOString());
+    beforeCommit?.();
   });
 }
 

@@ -2,7 +2,10 @@
 // No depende del navegador: se prueba con Node.
 
 import type { AccountData, Dataset, Upcoming } from '../server/dataset.ts';
+import type { Movement } from '../server/movements.ts';
 import type { Settings } from '../server/settings.ts';
+import { addMonths, daysInMonth, monthOf, monthsBetween, wholeMonths } from './period.ts';
+import type { Period } from './period.ts';
 
 export type By = 'class' | 'group' | 'category' | 'payee';
 
@@ -43,6 +46,8 @@ export interface Model {
   today: string;
   current: string;
   months: string[];
+  // Del primer mes con datos al final del actual.
+  span: Period;
   accounts: AccountData[];
   // Solo los que tienen algún gasto.
   groups: Group[];
@@ -106,7 +111,7 @@ export function openDataset(data: Dataset, settings: Settings = NO_SETTINGS): Mo
     const { id: categoryId, name: categoryName, groupId } = data.categories[category]!;
     return {
       date,
-      month: date.slice(0, 7),
+      month: monthOf(date),
       day: Number(date.slice(8, 10)),
       isIncome: isIncome === 1,
       isAside: isIncome === 0 && aside.has(groupId),
@@ -125,12 +130,13 @@ export function openDataset(data: Dataset, settings: Settings = NO_SETTINGS): Mo
   const spent = new Set(flows.filter((flow) => !flow.isIncome).map((flow) => flow.categoryId));
   const categories = data.categories.filter((category) => spent.has(category.id)).sort(byName);
   const used = new Set(categories.map((category) => category.groupId));
-  const current = data.today.slice(0, 7);
-  const first = data.accounts.flatMap((account) => Object.keys(account.changes)).reduce((a, b) => (b < a ? b : a), current);
+  const current = monthOf(data.today);
+  const first = monthOf(data.accounts.flatMap((account) => Object.keys(account.changes)).reduce((a, b) => (b < a ? b : a), data.today));
   return {
     today: data.today,
     current,
     months: monthsBetween(first, current),
+    span: wholeMonths(first, current),
     accounts: data.accounts,
     groups: withShortNames(data.groups.filter((group) => used.has(group.id))).sort(byName),
     categories,
@@ -216,50 +222,20 @@ export function isGroupExcluded(excluded: string[], groupId: string, categories:
 
 // ---------- Periodos ----------
 
-// Los meses que acaban en `end`. Con `length` 0, todos.
-export function periodMonths(model: Model, end: string, length: number): string[] {
-  const until = model.months.filter((month) => month <= end);
-  return length === 0 ? until : until.slice(-length);
+export const inPeriod = (flows: Flow[], period: Period): Flow[] => flows.filter((flow) => flow.date >= period.from && flow.date <= period.to);
+
+// Posición de cada movimiento en una lista de meses («2026-12») o de días («2026-12-22»).
+function finder(slots: string[]): (flow: Flow) => number | undefined {
+  const position = new Map(slots.map((slot, index) => [slot, index]));
+  const byDay = slots[0]?.length === 10;
+  return (flow) => position.get(byDay ? flow.date : flow.month);
 }
 
-// Tramo visible de un gráfico, con los dos extremos incluidos (INT-13).
-export interface Span {
-  from: number;
-  to: number;
-}
-
-const spanLength = (span: Span): number => span.to - span.from + 1;
-
-// Cambia la longitud del tramo dejando quieto el punto `anchor` (0 es el borde izquierdo y 1, el derecho).
-export function resizeSpan(span: Span, size: number, length: number, anchor: number, min: number): Span {
-  const next = Math.max(Math.min(min, size), Math.min(size, Math.round(length)));
-  const from = Math.round(span.from + anchor * spanLength(span) - anchor * next);
-  return moveSpan({ from, to: from + next - 1 }, size, 0);
-}
-
-export function zoomSpan(span: Span, size: number, direction: 'in' | 'out', anchor: number, min: number): Span {
-  const length = spanLength(span);
-  const next = direction === 'in' ? Math.min(length - 1, Math.round(length / 1.5)) : Math.max(length + 1, Math.round(length * 1.5));
-  return resizeSpan(span, size, next, anchor, min);
-}
-
-export function moveSpan(span: Span, size: number, steps: number): Span {
-  const length = spanLength(span);
-  const from = Math.max(0, Math.min(size - length, span.from + steps));
-  return { from, to: from + length - 1 };
-}
-
-// Los meses de un tramo escrito como «2026-03.2026-06». Vacío si no hay o si no toca ningún mes con datos.
-export function zoomedMonths(model: Model, zoom: string): string[] {
-  const [first, last] = zoom.split('.');
-  return last ? model.months.filter((month) => month >= first! && month <= last) : [];
-}
-
-export function sumByMonth(flows: Flow[], months: string[]): number[] {
-  const position = new Map(months.map((month, index) => [month, index]));
-  const totals = months.map(() => 0);
+export function sumBySlot(flows: Flow[], slots: string[]): number[] {
+  const find = finder(slots);
+  const totals = slots.map(() => 0);
   for (const flow of flows) {
-    const index = position.get(flow.month);
+    const index = find(flow);
     if (index !== undefined) totals[index]! += flow.amount;
   }
   return totals;
@@ -288,11 +264,11 @@ export interface Breakdown {
 }
 
 // `page` es el tramo que se dibuja: 0 al entrar, y uno más cada vez que se abre «Otros». Cada tramo tiene `size` elementos;
-// los que no caben en la paleta van en gris.
+// los que no caben en la paleta van en gris. Salen de mayor a menor, con «Otros» al final (CAL-10).
 export function breakdown(
-  model: Model, flows: Flow[], path: Path, by: By, months: string[], page: number, size = PALETTE_SIZE,
+  model: Model, flows: Flow[], path: Path, by: By, slots: string[], page: number, size = PALETTE_SIZE,
 ): Breakdown {
-  // El orden sale de todo el histórico sin filtrar: así cada elemento conserva su color (INT-10).
+  // El color sale de todo el histórico sin filtrar: así cada elemento conserva el suyo (INT-10).
   const history = new Map<string, number>();
   for (const flow of spendingIn(model.flows, path)) {
     history.set(idOf(flow, by), (history.get(idOf(flow, by)) ?? 0) + flow.amount);
@@ -304,16 +280,16 @@ export function breakdown(
   const main = ranked.slice(0, size);
   const others = new Set(ranked.slice(size));
 
-  const position = new Map(months.map((month, index) => [month, index]));
+  const find = finder(slots);
   const values = new Map<string, number[]>();
   const seen = new Set<string>();
   for (const flow of spendingIn(flows, path)) {
-    const index = position.get(flow.month);
+    const index = find(flow);
     const own = idOf(flow, by);
     const id = others.has(own) ? OTHER : own;
     if (index === undefined || (id !== OTHER && !main.includes(id))) continue;
     seen.add(own);
-    const row = values.get(id) ?? months.map(() => 0);
+    const row = values.get(id) ?? slots.map(() => 0);
     row[index]! += flow.amount;
     values.set(id, row);
   }
@@ -325,6 +301,7 @@ export function breakdown(
     const color = other || index >= PALETTE_SIZE ? null : index;
     return [{ id, name: other ? 'Otros' : nameOf(model, by, id), color, values: row, total: sum(row) }];
   });
+  series.sort((a, b) => Number(a.id === OTHER) - Number(b.id === OTHER) || b.total - a.total);
   return { series, empty: ranked.filter((id) => !seen.has(id)).length };
 }
 
@@ -349,14 +326,15 @@ export interface AsideRow {
   ever: number;
 }
 
-export function asideGroups(model: Model, flows: Flow[], months: string[]): AsideRow[] {
-  const wanted = new Set(months);
+export function asideGroups(model: Model, flows: Flow[], period: Period): AsideRow[] {
+  const total = (list: Flow[]): number => sum(list.map((flow) => flow.amount));
   return model.groups
     .filter((group) => model.settings.aside.includes(group.id))
     .map((group) => {
       const own = flows.filter((flow) => flow.isAside && flow.groupId === group.id);
-      return { id: group.id, name: group.short, total: sum(own.filter((flow) => wanted.has(flow.month)).map((flow) => flow.amount)), ever: sum(own.map((flow) => flow.amount)) };
-    });
+      return { id: group.id, name: group.short, total: total(inPeriod(own, period)), ever: total(own) };
+    })
+    .sort((a, b) => b.total - a.total);
 }
 
 // ---------- Comparaciones ----------
@@ -369,28 +347,24 @@ export interface Difference {
   change: number;
 }
 
-// Con el mes en curso se comparan los mismos días de los dos periodos (GAS-3).
+// Hasta qué día del mes hay datos: en el actual, hasta hoy.
 export const lastComparableDay = (model: Model, month: string): number =>
   month === model.current ? Number(model.today.slice(8, 10)) : 31;
 
-export function monthBefore(month: string, count: number): string {
-  const [year, number] = month.split('-').map(Number) as [number, number];
-  return new Date(Date.UTC(year, number - 1 - count, 1)).toISOString().slice(0, 7);
-}
-
-// Compara el gasto de un mes con el de otro, de mayor subida a mayor bajada. `null` si no hay datos del otro.
-export function compareMonths(model: Model, flows: Flow[], path: Path, by: By, month: string, other: string): Difference[] | null {
-  if (!model.months.includes(other)) return null;
-  const until = lastComparableDay(model, month);
+// Compara el gasto de dos periodos, de mayor subida a mayor bajada (GAS-3).
+export function comparePeriods(model: Model, flows: Flow[], path: Path, by: By, now: Period, before: Period): Difference[] {
   const rows = new Map<string, Difference>();
-  for (const flow of spendingIn(flows, path)) {
-    if ((flow.month !== month && flow.month !== other) || flow.day > until) continue;
-    const id = idOf(flow, by);
-    const row = rows.get(id) ?? { id, name: nameOf(model, by, id), now: 0, before: 0, change: 0 };
-    row[flow.month === month ? 'now' : 'before'] += flow.amount;
-    row.change = row.now - row.before;
-    rows.set(id, row);
-  }
+  const add = (key: 'now' | 'before', period: Period): void => {
+    for (const flow of spendingIn(inPeriod(flows, period), path)) {
+      const id = idOf(flow, by);
+      const row = rows.get(id) ?? { id, name: nameOf(model, by, id), now: 0, before: 0, change: 0 };
+      row[key] += flow.amount;
+      row.change = row.now - row.before;
+      rows.set(id, row);
+    }
+  };
+  add('now', now);
+  add('before', before);
   return [...rows.values()].filter((row) => row.now !== 0 || row.before !== 0).sort((a, b) => b.change - a.change);
 }
 
@@ -404,7 +378,7 @@ export function biggestChanges(model: Model, flows: Flow[], month: string, count
   const previous = previousMonths(model, month);
   if (previous.length === 0) return [];
   const until = lastComparableDay(model, month);
-  const yearAgo = monthBefore(month, 12);
+  const yearAgo = addMonths(month, -12);
   const rows = new Map<string, Change>();
   for (const flow of spendingIn(flows, ROOT)) {
     const row = rows.get(flow.categoryId) ?? { id: flow.categoryId, name: flow.categoryName, now: 0, before: 0, change: 0, lastYear: 0 };
@@ -434,13 +408,14 @@ export function dailySpending(flows: Flow[], path: Path, month: string): number[
 // ---------- Plan (GAS-5) ----------
 
 // Excedida es la que tiene el disponible en negativo, como en YNAB: gastar lo guardado de otros meses no es excederse.
+// Las excedidas van de la que más se pasa a la que menos; las demás, de mayor a menor gasto (CAL-10).
 export function planOf(model: Model, month: string, excluded: string[]): { over: PlanRow[]; within: PlanRow[] } {
   const rows = model.plan.filter(
     (row) => row.month === month && !excluded.includes(row.groupId) && !excluded.includes(row.categoryId),
   );
   return {
     over: rows.filter((row) => row.available < 0).sort((a, b) => a.available - b.available),
-    within: rows.filter((row) => row.available >= 0).sort((a, b) => usedShare(b) - usedShare(a) || b.available - a.available),
+    within: rows.filter((row) => row.available >= 0).sort((a, b) => b.spent - a.spent || b.available - a.available),
   };
 }
 
@@ -460,13 +435,13 @@ export interface MonthFlow {
   net: number[];
 }
 
-export function monthFlow(flows: Flow[], months: string[]): MonthFlow {
-  const income = sumByMonth(flows.filter((flow) => flow.isIncome), months);
-  const spending = sumByMonth(spendingIn(flows, ROOT), months);
+export function monthFlow(flows: Flow[], slots: string[]): MonthFlow {
+  const income = sumBySlot(flows.filter((flow) => flow.isIncome), slots);
+  const spending = sumBySlot(spendingIn(flows, ROOT), slots);
   return {
     income,
     spending,
-    aside: sumByMonth(flows.filter((flow) => flow.isAside), months),
+    aside: sumBySlot(flows.filter((flow) => flow.isAside), slots),
     net: income.map((amount, index) => amount - spending[index]!),
   };
 }
@@ -481,9 +456,7 @@ export interface Stream {
 }
 
 // De dónde sale el dinero y adónde va. Los dos lados suman lo mismo (FLU-3).
-export function moneyPath(model: Model, flows: Flow[], months: string[]): { from: Stream[]; to: Stream[]; total: number } {
-  const wanted = new Set(months);
-  const inside = flows.filter((flow) => wanted.has(flow.month));
+export function moneyPath(model: Model, inside: Flow[]): { from: Stream[]; to: Stream[]; total: number } {
   const income = sum(inside.filter((flow) => flow.isIncome).map((flow) => flow.amount));
   const byGroup = new Map<string, number>();
   for (const flow of inside) if (!flow.isIncome) byGroup.set(flow.groupId, (byGroup.get(flow.groupId) ?? 0) + flow.amount);
@@ -509,10 +482,10 @@ export interface TableRow {
 
 // Suma por mes de cada elemento, de mayor a menor (FLU-4).
 export function rowsBy(flows: Flow[], months: string[], key: (flow: Flow) => [id: string, name: string]): TableRow[] {
-  const position = new Map(months.map((month, index) => [month, index]));
+  const find = finder(months);
   const rows = new Map<string, TableRow>();
   for (const flow of flows) {
-    const index = position.get(flow.month);
+    const index = find(flow);
     if (index === undefined) continue;
     const [id, name] = key(flow);
     const row = rows.get(id) ?? { id, name, values: months.map(() => 0) };
@@ -549,11 +522,11 @@ export function monthSummary(model: Model, flows: Flow[], month: string): MonthS
   const income = flows.filter((flow) => flow.isIncome);
   const spending = spendingIn(flows, ROOT);
   const average = (items: Flow[]): number | null =>
-    previous.length === 0 ? null : Math.round(sum(sumByMonth(items, previous)) / previous.length);
+    previous.length === 0 ? null : Math.round(sum(sumBySlot(items, previous)) / previous.length);
   const pace = buildPace(model, spending, month, previous);
   return {
-    income: sumByMonth(income, [month])[0]!,
-    spending: sumByMonth(spending, [month])[0]!,
+    income: sumBySlot(income, [month])[0]!,
+    spending: sumBySlot(spending, [month])[0]!,
     averageIncome: average(income),
     averageSpending: average(spending),
     typicalSpending: previous.length === 0 ? null : pace.average[pace.current.length - 1]!,
@@ -590,20 +563,17 @@ export interface AccountSeries {
   name: string;
   type: string;
   onBudget: boolean;
-  // Saldo al final de cada mes.
+  // Saldo al final de cada día pedido.
   values: number[];
 }
 
-export function netWorth(model: Model, months: string[], excludedAccounts: string[]): AccountSeries[] {
+export function netWorth(model: Model, days: string[], excludedAccounts: string[]): AccountSeries[] {
   return model.accounts
     .filter((account) => !excludedAccounts.includes(account.id))
-    .map(({ id, name, type, onBudget, changes }) => ({
-      id,
-      name,
-      type,
-      onBudget,
-      values: months.map((month) => sum(Object.keys(changes).filter((when) => when <= month).map((when) => changes[when]!))),
-    }));
+    .map(({ id, name, type, onBudget, changes }) => {
+      const dates = Object.keys(changes);
+      return { id, name, type, onBudget, values: days.map((day) => sum(dates.filter((date) => date <= day).map((date) => changes[date]!))) };
+    });
 }
 
 export const totals = (series: { values: number[] }[], length: number): number[] =>
@@ -613,8 +583,7 @@ export const totals = (series: { values: number[] }[], length: number): number[]
 
 export type Kind = '' | 'in' | 'out';
 
-export function movements(flows: Flow[], path: Path, kind: Kind, months: string[]): { list: Flow[]; total: number } {
-  const wanted = new Set(months);
+export function movements(flows: Flow[], path: Path, kind: Kind): { list: Flow[]; total: number } {
   const inPath = (path.klass ?? '') + path.group + path.category + path.payee !== '';
   // Sin elegir nada se ve todo, también lo que va aparte del gasto.
   const outgoing = kind === 'in' ? [] : kind === '' && !inPath ? flows.filter((flow) => !flow.isIncome) : spendingIn(flows, path);
@@ -623,19 +592,20 @@ export function movements(flows: Flow[], path: Path, kind: Kind, months: string[
     kind === 'out' || (inPath && kind !== 'in')
       ? []
       : flows.filter((flow) => flow.isIncome && (path.payee === '' || flow.payeeId === path.payee));
-  const list = [...incoming, ...outgoing]
-    .filter((flow) => wanted.has(flow.month))
-    .sort((a, b) => b.date.localeCompare(a.date));
+  const list = [...incoming, ...outgoing].sort((a, b) => b.date.localeCompare(a.date));
   return { list, total: sum(list.map(signed)) };
 }
 
+// Lo que necesita una lista de movimientos para buscar, ordenar y dibujarse.
+export type Line = Pick<Flow, 'date' | 'payeeName' | 'categoryName' | 'accountName' | 'memo' | 'isIncome' | 'amount'>;
+
 // Con el signo que se ve en el banco: los gastos restan.
-export const signed = (flow: Flow): number => (flow.isIncome ? flow.amount : 0 - flow.amount);
+export const signed = (flow: Line): number => (flow.isIncome ? flow.amount : 0 - flow.amount);
 
 const plain = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 // Busca cada palabra en beneficiario, categoría, cuenta y nota, sin distinguir acentos ni mayúsculas (MOV-1).
-export function searchFlows(flows: Flow[], query: string): Flow[] {
+export function searchFlows<T extends Line>(flows: T[], query: string): T[] {
   const words = plain(query).split(/\s+/).filter(Boolean);
   if (words.length === 0) return flows;
   return flows.filter((flow) => {
@@ -647,13 +617,13 @@ export function searchFlows(flows: Flow[], query: string): Flow[] {
 export const ORDERS = ['date', 'payee', 'category', 'account', 'amount'] as const;
 export type Order = (typeof ORDERS)[number];
 
-export const categoryOf = (flow: Flow): string => (flow.isIncome ? 'Ingreso' : flow.categoryName);
+export const categoryOf = (flow: Line): string => (flow.isIncome ? 'Ingreso' : flow.categoryName);
 // Los emojis del principio no cuentan al ordenar.
 const letters = (text: string): string => text.replace(/^[^\p{L}\p{N}]+/u, '');
 
 // A igualdad, lo más reciente primero (MOV-2).
-export function sortFlows(flows: Flow[], order: Order, down: boolean): Flow[] {
-  const compare: Record<Order, (a: Flow, b: Flow) => number> = {
+export function sortFlows<T extends Line>(flows: T[], order: Order, down: boolean): T[] {
+  const compare: Record<Order, (a: Line, b: Line) => number> = {
     date: (a, b) => a.date.localeCompare(b.date),
     payee: (a, b) => letters(a.payeeName).localeCompare(letters(b.payeeName), 'es'),
     category: (a, b) => letters(categoryOf(a)).localeCompare(letters(categoryOf(b)), 'es'),
@@ -691,21 +661,29 @@ export function groupFlows(flows: Flow[], by: Exclude<GroupBy, ''>): FlowGroup[]
   return [...groups.values()].sort((a, b) => (by === 'month' ? b.id.localeCompare(a.id) : Math.abs(b.total) - Math.abs(a.total)));
 }
 
-// ---------- Fechas ----------
+// ---------- Historial de cambios (ACT-4) ----------
 
-export function monthsBetween(first: string, last: string): string[] {
-  const months: string[] = [];
-  let [year, month] = first.split('-').map(Number) as [number, number];
-  for (;;) {
-    const current = `${year}-${String(month).padStart(2, '0')}`;
-    if (current > last) return months;
-    months.push(current);
-    month += 1;
-    if (month === 13) [year, month] = [year + 1, 1];
-  }
+export interface FieldChange {
+  name: string;
+  // Los importes, como número.
+  before: string | number;
+  after: string | number;
 }
 
-export function daysInMonth(month: string): number {
-  const [year, number] = month.split('-').map(Number) as [number, number];
-  return new Date(Date.UTC(year, number, 0)).getUTCDate();
+const FIELDS = [
+  ['date', 'Fecha'], ['amount', 'Importe'], ['payee', 'Beneficiario'], ['category', 'Categoría'], ['account', 'Cuenta'], ['memo', 'Nota'],
+] as const;
+
+// Qué ha cambiado en un movimiento editado. En uno dividido se indica también la parte de cada categoría que sigue estando.
+export function editedFields(before: Movement, after: Movement): FieldChange[] {
+  const partsOf = ({ parts = [] }: Movement): Map<string, number> => {
+    const totals = new Map<string, number>();
+    for (const { category, amount } of parts) totals.set(category, (totals.get(category) ?? 0) + amount);
+    return totals;
+  };
+  const [old, now] = [partsOf(before), partsOf(after)];
+  return [
+    ...FIELDS.map(([key, name]) => ({ name, before: before[key], after: after[key] })),
+    ...[...old].filter(([category]) => now.has(category)).map(([name, amount]) => ({ name, before: amount, after: now.get(name)! })),
+  ].filter((field) => field.before !== field.after);
 }

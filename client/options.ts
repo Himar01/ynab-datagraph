@@ -1,9 +1,10 @@
 // Aspecto de cada gráfico en ECharts.
 
-import type { AccountSeries, MonthFlow, Pace, Series, Span, Stream } from './calc.ts';
+import type { AccountSeries, MonthFlow, Pace, Series, Stream } from './calc.ts';
 import { shareOf, sum } from './calc.ts';
-import { longMonth, percent, shortMonth } from './format.ts';
+import { percent, slotLong, slotShort } from './format.ts';
 import type { Money } from './format.ts';
+import type { Slot } from './period.ts';
 import { colorOf } from './theme.ts';
 import type { Theme } from './theme.ts';
 
@@ -82,26 +83,27 @@ function base(theme: Theme, labels: string[], money: Money, title: (index: numbe
 
 export interface SpendingStyle {
   lines: boolean;
-  // Cada mes suma 100 %, contando solo lo positivo.
+  // Cada barra suma 100 %, contando solo lo positivo.
   share: boolean;
 }
 
-export function spendingOption(months: string[], series: Series[], { lines, share }: SpendingStyle, theme: Theme, money: Money) {
-  const total = months.map((_, index) => sum(series.map((item) => item.values[index]!)));
-  const common = base(theme, months.map(shortMonth), money, (index) => longMonth(months[index]!), (index) => {
+export function spendingOption(slots: Slot[], series: Series[], { lines, share }: SpendingStyle, theme: Theme, money: Money) {
+  const total = slots.map((_, index) => sum(series.map((item) => item.values[index]!)));
+  const common = base(theme, slots.map(slotShort), money, (index) => slotLong(slots[index]!), (index) => {
     const rows: TooltipRow[] = series
       .filter((item) => item.values[index] !== 0)
+      .sort((a, b) => b.values[index]! - a.values[index]!)
       .map((item) => {
         const value = item.values[index]!;
         const share = shareOf(value, series.map((other) => other.values[index]!));
         const text = share === null ? '' : ` · ${percent(share)}`;
         return { color: colorOf(theme, item.color), name: item.name, value: money.full(value) + text };
-      })
-      .reverse();
+      });
     rows.push({ name: 'Total', value: money.full(total[index]!) });
-    if (index > 0) {
+    // Un mes cortado no se compara con uno entero.
+    if (index > 0 && !slots[index]!.cut && !slots[index - 1]!.cut) {
       const change = total[index]! - total[index - 1]!;
-      rows.push({ name: 'Frente al mes anterior', value: `${change > 0 ? '+' : ''}${money.full(change)}` });
+      rows.push({ name: slots[index]!.id.length === 10 ? 'Frente al día anterior' : 'Frente al mes anterior', value: `${change > 0 ? '+' : ''}${money.full(change)}` });
     }
     return rows;
   });
@@ -116,24 +118,20 @@ export function spendingOption(months: string[], series: Series[], { lines, shar
       const color = colorOf(theme, item.color);
       const shared = { id: item.id, name: item.name, cursor: 'pointer', data: valuesOf(item), color };
       return lines
-        ? { ...shared, ...lineStyle(months.length), triggerLineEvent: true, lineStyle: { width: 2.5 } }
+        ? { ...shared, ...lineStyle(slots.length), triggerLineEvent: true, lineStyle: { width: 2.5 } }
         : { ...shared, type: 'bar', stack: 'gasto', barMaxWidth: 90, itemStyle: { color, borderColor: theme.surface, borderWidth: 1 } };
     }),
   };
 }
 
-export function paceOption(pace: Pace, days: Span, thisMonth: string, theme: Theme, money: Money) {
-  const visible = (values: number[]): number[] => values.slice(days.from, days.to + 1);
-  const current = visible(pace.current);
-  const average = visible(pace.average);
-  const dayOf = (index: number): number => days.from + index + 1;
-  const few = days.to - days.from < 12;
+export function paceOption(pace: Pace, thisMonth: string, theme: Theme, money: Money) {
+  const { current, average } = pace;
   const main = theme.series[0]!;
   const common = base(
     theme,
-    Array.from({ length: days.to - days.from + 1 }, (_, index) => String(dayOf(index))),
+    Array.from({ length: Math.max(current.length, average.length) }, (_, index) => String(index + 1)),
     money,
-    (index) => `Hasta el día ${dayOf(index)}`,
+    (index) => `Hasta el día ${index + 1}`,
     (index) => [
       ...(index < current.length ? [{ color: main, name: thisMonth, value: money.full(current[index]!) }] : []),
       ...(average.length > 0 ? [{ color: theme.muted, name: 'Lo habitual', value: money.full(average[index]!) }] : []),
@@ -148,7 +146,7 @@ export function paceOption(pace: Pace, days: Span, thisMonth: string, theme: The
     xAxis: {
       ...common.xAxis,
       boundaryGap: false,
-      axisLabel: { ...common.xAxis.axisLabel, interval: (index: number) => few || index === 0 || dayOf(index) % 5 === 0 },
+      axisLabel: { ...common.xAxis.axisLabel, interval: (index: number) => index === 0 || (index + 1) % 5 === 0 },
     },
     series: [
       { ...line, id: 'average', name: 'Lo habitual', data: average, color: theme.muted, lineStyle: { width: 2, type: [6, 4] } },
@@ -158,13 +156,14 @@ export function paceOption(pace: Pace, days: Span, thisMonth: string, theme: The
 }
 
 // Con `split`, lo que se tiene y lo que se debe van por separado (PAT-1).
-export function netWorthOption(months: string[], accounts: AccountSeries[], total: number[], split: boolean, theme: Theme, money: Money) {
+export function netWorthOption(slots: Slot[], accounts: AccountSeries[], total: number[], split: boolean, theme: Theme, money: Money) {
   const main = theme.series[0]!;
   const part = (sign: 1 | -1): number[] =>
-    months.map((_, index) => sum(accounts.map((account) => account.values[index]!).filter((value) => value * sign > 0)));
+    slots.map((_, index) => sum(accounts.map((account) => account.values[index]!).filter((value) => value * sign > 0)));
   const owned = part(1);
   const owed = part(-1);
-  const common = base(theme, months.map(shortMonth), money, (index) => longMonth(months[index]!), (index) => [
+  const closeUp = !split && slots[0]!.id.length === 10;
+  const common = base(theme, slots.map(slotShort), money, (index) => slotLong(slots[index]!), (index) => [
     { color: main, name: 'Total', value: money.full(total[index]!) },
     ...(split
       ? [
@@ -174,11 +173,14 @@ export function netWorthOption(months: string[], accounts: AccountSeries[], tota
       : []),
     ...accounts
       .filter((account) => account.values[index] !== 0)
+      .sort((a, b) => b.values[index]! - a.values[index]!)
       .map((account) => ({ name: account.name, value: money.full(account.values[index]!) })),
   ]);
   return {
     ...common,
     xAxis: { ...common.xAxis, boundaryGap: split || total.length === 1 },
+    // Día a día apenas cambia: contando desde cero sería una línea plana.
+    yAxis: { ...common.yAxis, scale: closeUp },
     series: [
       ...(split
         ? [
@@ -192,7 +194,7 @@ export function netWorthOption(months: string[], accounts: AccountSeries[], tota
         data: total,
         color: main,
         lineStyle: { width: 3 },
-        ...(!split && { areaStyle: { opacity: 0.12 } }),
+        ...(!split && !closeUp && { areaStyle: { opacity: 0.12 } }),
       },
     ],
   };
@@ -282,9 +284,9 @@ export function mosaicOption(slices: Slice[], theme: Theme, money: Money) {
 
 // ---------- Flujo ----------
 
-export function incomeOption(months: string[], flow: MonthFlow, theme: Theme, money: Money) {
+export function incomeOption(slots: Slot[], flow: MonthFlow, theme: Theme, money: Money) {
   const [income, spending] = [theme.series[2]!, theme.series[1]!];
-  const common = base(theme, months.map(shortMonth), money, (index) => longMonth(months[index]!), (index) => [
+  const common = base(theme, slots.map(slotShort), money, (index) => slotLong(slots[index]!), (index) => [
     { color: income, name: 'Ingresos', value: money.full(flow.income[index]!) },
     { color: spending, name: 'Gastos', value: money.full(flow.spending[index]!) },
     { color: theme.text, name: 'Resultado', value: money.full(flow.net[index]!) },
@@ -296,15 +298,15 @@ export function incomeOption(months: string[], flow: MonthFlow, theme: Theme, mo
     series: [
       { ...bar, id: 'in', data: flow.income, color: income },
       { ...bar, id: 'out', data: flow.spending, color: spending },
-      { ...lineStyle(months.length), id: 'net', data: flow.net, color: theme.text, silent: true, lineStyle: { width: 2 } },
+      { ...lineStyle(slots.length), id: 'net', data: flow.net, color: theme.text, silent: true, lineStyle: { width: 2 } },
     ],
   };
 }
 
-export function rateOption(months: string[], rates: (number | null)[], overall: number | null, theme: Theme, money: Money) {
+export function rateOption(slots: Slot[], rates: (number | null)[], overall: number | null, theme: Theme, money: Money) {
   const color = theme.series[2]!;
   const text = (rate: number | null): string => (rate === null ? 'Sin ingresos' : percent(rate));
-  const common = base(theme, months.map(shortMonth), money, (index) => longMonth(months[index]!), (index) => [
+  const common = base(theme, slots.map(slotShort), money, (index) => slotLong(slots[index]!), (index) => [
     { color, name: 'Ahorrado', value: text(rates[index]!) },
   ]);
   // Un mes casi sin ingresos daría una caída enorme que aplastaría los demás: se dibuja hasta -100 %.
@@ -314,7 +316,7 @@ export function rateOption(months: string[], rates: (number | null)[], overall: 
     yAxis: percentAxis(common.yAxis),
     series: [
       {
-        ...lineStyle(months.length),
+        ...lineStyle(slots.length),
         id: 'rate',
         data: drawn,
         color,
@@ -399,14 +401,14 @@ export function pathOption(path: { from: Stream[]; to: Stream[]; total: number }
   };
 }
 
-export function ageOption(months: string[], ages: (number | null)[], theme: Theme, money: Money) {
+export function ageOption(slots: Slot[], ages: (number | null)[], theme: Theme, money: Money) {
   const color = theme.series[6]!;
-  const common = base(theme, months.map(shortMonth), money, (index) => longMonth(months[index]!), (index) => [
+  const common = base(theme, slots.map(slotShort), money, (index) => slotLong(slots[index]!), (index) => [
     { color, name: 'Edad del dinero', value: ages[index] === null ? 'Sin dato' : `${ages[index]} días` },
   ]);
   return {
     ...common,
     yAxis: { ...common.yAxis, axisLabel: { color: theme.muted, formatter: (value: number) => `${value} d` } },
-    series: [{ ...lineStyle(months.length), id: 'age', data: ages, color, lineStyle: { width: 3 }, areaStyle: { opacity: 0.12 } }],
+    series: [{ ...lineStyle(slots.length), id: 'age', data: ages, color, lineStyle: { width: 3 }, areaStyle: { opacity: 0.12 } }],
   };
 }

@@ -4,6 +4,11 @@ import type { Settings } from '../../server/settings.ts';
 import { NONE, toggle } from '../calc.ts';
 import type { Model } from '../calc.ts';
 import { Card, Check } from '../parts.tsx';
+import { Segmented } from '../pieces.tsx';
+import { APPEARANCES, setAppearance, useAppearance } from '../theme.ts';
+import type { Appearance } from '../theme.ts';
+
+export const APPEARANCE_NAMES: Record<Appearance, string> = { auto: 'Automático', light: 'Claro', dark: 'Oscuro' };
 
 interface Props {
   model: Model;
@@ -13,6 +18,7 @@ interface Props {
 
 export function Ajustes({ model, onSave }: Props) {
   const { settings } = model;
+  const appearance = useAppearance();
   const [message, setMessage] = useState<{ text: string; failed: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
   const [names, setNames] = useState(settings.classNames);
@@ -29,12 +35,20 @@ export function Ajustes({ model, onSave }: Props) {
     <>
       <h1>Ajustes</h1>
       <p className="muted lead-small">
-        Se guardan en tu servidor y valen para todos tus dispositivos. No cambian nada en YNAB.
+        Se guardan en tu servidor y valen para todos tus dispositivos, salvo el aspecto. No cambian nada en YNAB.
       </p>
       <p className={message?.failed ? 'bad' : 'good'} role="status">
         {message?.text ?? ' '}
       </p>
       <div className="cards settings">
+        <Card title="Aspecto" note="Se recuerda en cada dispositivo. Automático sigue al del sistema.">
+          <Segmented
+            label="Aspecto"
+            options={APPEARANCES.map((value) => ({ value, text: APPEARANCE_NAMES[value] }))}
+            value={appearance}
+            onChange={setAppearance}
+          />
+        </Card>
         <Card title="Qué va aparte del gasto" note="Marca los grupos que no quieres contar como gasto, como ahorros o préstamos. Se verán en su propio apartado. Sin marcar ninguno, todo cuenta como en YNAB.">
           <fieldset disabled={saving}>
             <legend className="sr-only">Grupos aparte del gasto</legend>

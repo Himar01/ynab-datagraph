@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import type { Changes } from '../server/changes.ts';
 import { getMeta, openReader, openWriter } from '../server/db.ts';
 import { DemoSource, buildDemoPlan } from '../server/demo.ts';
 import { overview } from '../server/queries.ts';
@@ -18,13 +19,14 @@ function setup(source: PlanSource) {
   const writer = openWriter(path);
   const reader = openReader(path);
   const clock = { now: TODAY.getTime() };
-  const sync = new SyncService(writer, source, () => clock.now);
+  const recorded: Changes[] = [];
+  const sync = new SyncService(writer, source, (changes) => recorded.push(changes), () => clock.now);
   const close = () => {
     reader.close();
     writer.close();
     folder.remove();
   };
-  return { writer, reader, sync, clock, close };
+  return { writer, reader, sync, recorded, clock, close };
 }
 
 // Devuelve las respuestas preparadas y apunta con qué versión se pidió cada una.

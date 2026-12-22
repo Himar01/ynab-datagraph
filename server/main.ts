@@ -4,14 +4,13 @@ import { join } from 'node:path';
 import { loadConfig } from './config.ts';
 import { openReader, openWriter } from './db.ts';
 import { DemoSource } from './demo.ts';
+import { HistoryStore } from './history.ts';
 import { createApp } from './http.ts';
 import { SettingsStore } from './settings.ts';
 import { SyncService, YnabSource } from './sync.ts';
-import { readVersion } from './version.ts';
+import { readVersion, testVersion } from './version.ts';
 import { YnabAuth } from './ynab/oauth.ts';
 import { YnabReader } from './ynab/read-client.ts';
-
-const SYNC_EVERY_MS = 60 * 60_000;
 
 const config = loadConfig(process.env);
 checkDataDir(config.dataDir);
@@ -21,7 +20,9 @@ const dbPath = join(config.dataDir, config.ynab === null ? 'demo.sqlite' : 'ynab
 if (config.ynab === null) rmSync(dbPath, { force: true });
 const writer = openWriter(dbPath);
 const reader = openReader(dbPath);
-const settings = new SettingsStore(join(config.dataDir, config.ynab === null ? 'ajustes-demo.sqlite' : 'ajustes.sqlite'));
+const ownPath = join(config.dataDir, config.ynab === null ? 'ajustes-demo.sqlite' : 'ajustes.sqlite');
+const settings = new SettingsStore(ownPath);
+const history = new HistoryStore(ownPath);
 
 const auth = config.ynab === null ? null : new YnabAuth(config.ynab, join(config.dataDir, 'ynab-token.json'));
 const source =
@@ -32,17 +33,19 @@ const source =
         () => auth.connected,
         config.ynab?.planId ?? null,
       );
-const sync = new SyncService(writer, source);
+const sync = new SyncService(writer, source, (changes, at) => history.add(changes, at));
+// Los datos ficticios empiezan de cero cada vez. Los de YNAB solo se piden al pulsar «Actualizar».
+if (config.ynab === null) {
+  history.clear();
+  await sync.sync();
+}
 
-const version = readVersion();
-const server = createApp({ reader, sync, auth, settings, allowedHosts: config.allowedHosts, webDir: config.webDir, version });
+const version = readVersion() ?? testVersion(process.env.ULTIMA_ENTREGA);
+const server = createApp({ reader, sync, auth, settings, history, allowedHosts: config.allowedHosts, webDir: config.webDir, version });
 server.listen(config.port, config.host, () => {
-  console.log(`YNAB Datagraph ${version ?? 'en desarrollo'}`);
+  console.log(`YNAB Datagraph ${version}`);
   console.log(`Escuchando en http://${config.host}:${config.port} (${config.ynab === null ? 'datos ficticios' : 'YNAB'})`);
 });
-
-void sync.sync();
-const timer = setInterval(() => void sync.sync(), SYNC_EVERY_MS);
 
 // Sin esta comprobación, SQLite solo diría «unable to open database file».
 function checkDataDir(folder: string): void {
@@ -60,11 +63,11 @@ function checkDataDir(folder: string): void {
 
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
   process.on(signal, () => {
-    clearInterval(timer);
     server.close(() => {
       reader.close();
       writer.close();
       settings.close();
+      history.close();
       process.exit(0);
     });
     server.closeAllConnections();

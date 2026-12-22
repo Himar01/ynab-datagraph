@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 
 import { categoryOf, groupFlows, movements, nameOf, searchFlows, signed, sortFlows, sum, toggle } from '../calc.ts';
-import type { Flow, GroupBy, Order } from '../calc.ts';
-import { longMonth, shortDate } from '../format.ts';
+import type { Flow, GroupBy, Line, Order } from '../calc.ts';
+import { longMonth, ofPeriod, plural, shortDate } from '../format.ts';
 import type { Money } from '../format.ts';
-import { Arrow, Segmented, Select, Trail, pathOf, plural, rangeText } from '../parts.tsx';
+import { Trail, pathOf } from '../parts.tsx';
 import type { SectionProps } from '../parts.tsx';
+import { monthsIn } from '../period.ts';
+import { Arrow, Segmented, Select } from '../pieces.tsx';
 import type { View } from '../state.ts';
 import { go, linkTo } from '../useView.ts';
 
@@ -15,20 +17,21 @@ const TYPING_PAUSE = 400;
 
 const COLUMNS: Record<Order, string> = { date: 'Fecha', payee: 'Beneficiario', category: 'Categoría', account: 'Cuenta', amount: 'Importe' };
 
-const ORDER_NAMES: [View['ord'], string][] = [
+const ORDER_NAMES: [Exclude<View['ord'], ''>, string][] = [
   ['-date', 'Más recientes'], ['date', 'Más antiguos'], ['amount', 'Mayor gasto'], ['-amount', 'Mayor ingreso'],
   ['payee', 'Beneficiario'], ['category', 'Categoría'], ['account', 'Cuenta'],
 ];
 
-export function Movimientos({ model, view, money, flows, months }: SectionProps) {
+// Detalle al que se llega desde los gráficos. De entrada, primero lo que más dinero mueve (CAL-10).
+export function Movimientos({ model, view, money, inside, period }: SectionProps) {
   const path = useMemo(() => pathOf(view), [view.l, view.g, view.c, view.p]);
   const fromIncome = view.k === 'in' && view.p !== '';
   const inPath = view.l + view.g + view.c + view.p !== '' && !fromIncome;
   const [query, setQuery] = useSearch(view.q);
-  const { list } = useMemo(() => movements(flows, path, view.k, months), [flows, path, view.k, months]);
+  const { list } = useMemo(() => movements(inside, path, view.k), [inside, path, view.k]);
   const found = useMemo(() => searchFlows(list, query), [list, query]);
-  const [order, down] = [view.ord.replace('-', '') as Order, view.ord.startsWith('-')];
-  const sorted = useMemo(() => sortFlows(found, order, down), [found, order, down]);
+  const chosen = view.ord || (view.k === 'in' ? '-amount' : 'amount');
+  const sorted = useSorted(found, chosen);
   const groups = useMemo(() => (view.grp === '' ? null : groupFlows(sorted, view.grp)), [sorted, view.grp]);
 
   return (
@@ -68,14 +71,7 @@ export function Movimientos({ model, view, money, flows, months }: SectionProps)
           ]}
           onChange={(grp: GroupBy) => go({ grp })}
         />
-        <Select
-          label="Ordenar por"
-          value={view.ord}
-          options={ORDER_NAMES.some(([value]) => value === view.ord)
-            ? ORDER_NAMES.map(([value, text]) => ({ value, text }))
-            : [...ORDER_NAMES, [view.ord, `${COLUMNS[order]}, al revés`] as const].map(([value, text]) => ({ value, text }))}
-          onChange={(ord) => go({ ord })}
-        />
+        <OrderSelect order={chosen} />
       </div>
       <p className="lead-small" role="status">
         <b>{plural(found.length, 'movimiento', 'movimientos')}</b>
@@ -85,20 +81,33 @@ export function Movimientos({ model, view, money, flows, months }: SectionProps)
             que {found.length === 1 ? 'suma' : 'suman'} <b>{money.full(sum(found.map(signed)))}</b>
           </>
         )}{' '}
-        <span className="muted">({rangeText(months)})</span>
+        <span className="muted">{ofPeriod(period)}</span>
       </p>
       {found.length > 0 &&
         (groups ? (
-          <Groups key={view.grp} groups={groups} view={view} money={money} />
+          <Groups key={view.grp} groups={groups} view={view} order={chosen} money={money} />
         ) : (
-          <MovementTable list={sorted} money={money} order={view.ord} years={months.length > 12} />
+          <MovementTable list={sorted} money={money} order={chosen} years={monthsIn(period).length > 12} />
         ))}
     </>
   );
 }
 
+type Sorting = Exclude<View['ord'], ''>;
+
+export function useSorted<T extends Line>(list: T[], order: Sorting): T[] {
+  return useMemo(() => sortFlows(list, order.replace('-', '') as Order, order.startsWith('-')), [list, order]);
+}
+
+export function OrderSelect({ order }: { order: Sorting }) {
+  const names: [Sorting, string][] = ORDER_NAMES.some(([value]) => value === order)
+    ? ORDER_NAMES
+    : [...ORDER_NAMES, [order, `${COLUMNS[order.replace('-', '') as Order]}, al revés`]];
+  return <Select label="Ordenar por" value={order} options={names.map(([value, text]) => ({ value, text }))} onChange={(ord) => go({ ord })} />;
+}
+
 // Lo escrito filtra al momento; a la dirección de la página llega tras una pausa.
-function useSearch(saved: string): [string, (query: string) => void] {
+export function useSearch(saved: string): [string, (query: string) => void] {
   const [query, setQuery] = useState(saved);
   useEffect(() => setQuery(saved), [saved]);
   useEffect(() => {
@@ -109,7 +118,7 @@ function useSearch(saved: string): [string, (query: string) => void] {
   return [query, setQuery];
 }
 
-function Groups({ groups, view, money }: { groups: ReturnType<typeof groupFlows>; view: View; money: Money }) {
+function Groups({ groups, view, order, money }: { groups: ReturnType<typeof groupFlows>; view: View; order: Sorting; money: Money }) {
   const [open, setOpen] = useState<string[]>([]);
   return (
     <ul className="groups">
@@ -124,7 +133,7 @@ function Groups({ groups, view, money }: { groups: ReturnType<typeof groupFlows>
               </span>
               <Amount value={group.total} money={money} />
             </button>
-            {expanded && <MovementTable list={group.list} money={money} order={view.ord} years={view.grp !== 'month'} />}
+            {expanded && <MovementTable list={group.list} money={money} order={order} years={view.grp !== 'month'} />}
           </li>
         );
       })}
@@ -132,24 +141,24 @@ function Groups({ groups, view, money }: { groups: ReturnType<typeof groupFlows>
   );
 }
 
-const Amount = ({ value, money }: { value: number; money: Money }) => (
+export const Amount = ({ value, money }: { value: number; money: Money }) => (
   <span className={value > 0 ? 'amount good' : 'amount'}>
     {value > 0 && '+'}
     {money.full(value)}
   </span>
 );
 
-// Con `order`, los títulos ordenan. Con `compact` caben menos columnas: sobran la fecha y la cuenta.
-export function MovementTable({ list, money, order, years = false, compact = false }: {
-  list: Flow[];
+// Con `order`, los títulos ordenan. `without` quita las columnas que en esa lista serían siempre iguales.
+export function MovementTable({ list, money, order, years = false, without = [] }: {
+  list: Line[];
   money: Money;
-  order?: View['ord'];
+  order?: Sorting;
   years?: boolean;
-  compact?: boolean;
+  without?: Order[];
 }) {
   const [shown, setShown] = useState(PAGE);
-  const columns = (Object.keys(COLUMNS) as Order[]).filter((column) => !compact || (column !== 'date' && column !== 'account'));
-  const cells: Record<Order, (flow: Flow) => React.ReactNode> = {
+  const columns = (Object.keys(COLUMNS) as Order[]).filter((column) => !without.includes(column));
+  const cells: Record<Order, (flow: Line) => React.ReactNode> = {
     date: (flow) => <>{shortDate(flow.date)}{years && ` ${flow.date.slice(0, 4)}`}</>,
     payee: (flow) => <>{flow.payeeName}{flow.memo && <small>{flow.memo}</small>}</>,
     category: categoryOf,

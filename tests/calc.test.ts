@@ -4,11 +4,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  OTHER, ROOT, applyFilters, breakdown, monthSummary, monthsBetween, movements, netWorth, periodMonths,
-  moveSpan, resizeSpan, shareOf, spendingIn, sumByMonth, toggleCategory, toggleGroup, totals, withShortNames, zoomSpan,
-  zoomedMonths,
+  OTHER, ROOT, applyFilters, breakdown, inPeriod, monthSummary, movements, netWorth, shareOf, spendingIn, sumBySlot, toggleCategory, toggleGroup,
+  totals, withShortNames,
 } from '../client/calc.ts';
 import type { By, Model } from '../client/calc.ts';
+import { lastDay, wholeMonths } from '../client/period.ts';
 import { buildDemoPlan } from '../server/demo.ts';
 import { MONTH, category, move, withPlan } from './helpers-plan.ts';
 
@@ -16,8 +16,8 @@ const seriesOf = (model: Model, by: By, path = ROOT, page = 0, flows = model.flo
   breakdown(model, flows, path, by, model.months, page).series;
 const valuesOf = (model: Model, by: By) =>
   Object.fromEntries(seriesOf(model, by).map((series) => [series.id, series.values]));
-const netWorthOf = (model: Model, months = model.months, excluded: string[] = []) =>
-  totals(netWorth(model, months, excluded), months.length);
+const netWorthOf = (model: Model, days = model.months.map(lastDay), excluded: string[] = []) =>
+  totals(netWorth(model, days, excluded), days.length);
 
 test('ingresos y gastos: transferencias, tarjeta, inversiones, reembolsos y saldos iniciales', () => {
   const transactions = [
@@ -40,7 +40,7 @@ test('ingresos y gastos: transferencias, tarjeta, inversiones, reembolsos y sald
     assert.equal(month.spending, 300 - 50 + 400 + 11);
     assert.deepEqual(valuesOf(model, 'category'), { comida: [250], invertir: [400], none: [11] });
     assert.deepEqual(netWorthOf(model), [5000 + 2000 - 300 + 50 + 90 - 11]);
-    assert.deepEqual(netWorthOf(model, model.months, ['fondo']), [5000 + 2000 - 300 + 50 - 400 - 11]);
+    assert.deepEqual(netWorthOf(model, [lastDay(MONTH)], ['fondo']), [5000 + 2000 - 300 + 50 - 400 - 11]);
   });
 });
 
@@ -74,9 +74,8 @@ test('los meses sin movimientos aparecen con cero y el patrimonio se mantiene', 
     assert.deepEqual(model.months, ['2026-09', '2026-10', '2026-11', '2026-12']);
     assert.deepEqual(valuesOf(model, 'category'), { comida: [100, 0, 0, 30] });
     assert.deepEqual(netWorthOf(model), [-100, -100, -100, -130]);
-    assert.deepEqual(netWorthOf(model, periodMonths(model, MONTH, 2)), [-100, -130]);
-    assert.deepEqual(periodMonths(model, '2026-10', 6), ['2026-09', '2026-10']);
-    assert.deepEqual(periodMonths(model, '2026-11', 0), ['2026-09', '2026-10', '2026-11']);
+    // También se puede pedir día a día.
+    assert.deepEqual(netWorthOf(model, ['2026-09-09', '2026-09-10', '2026-12-01', '2026-12-02']), [0, -100, -100, -130]);
   });
 });
 
@@ -139,39 +138,9 @@ test('INT-3: cada nivel suma lo mismo que el elemento del que viene', () => {
       for (const item of inside) {
         const path = { ...inGroup, category: item.id };
         assert.deepEqual(totals(seriesOf(model, 'payee', path), model.months.length), item.values);
-        assert.equal(movements(model.flows, path, '', model.months).total, 0 - item.total);
+        assert.equal(movements(model.flows, path, '').total, 0 - item.total);
       }
     }
-  });
-});
-
-test('INT-13: acercar y alejar no se sale de los datos y siempre avanza', () => {
-  const year = { from: 12, to: 23 };
-  assert.deepEqual(zoomSpan(year, 24, 'in', 1, 2), { from: 16, to: 23 });
-  assert.deepEqual(zoomSpan(year, 24, 'in', 0, 2), { from: 12, to: 19 });
-  assert.deepEqual(zoomSpan(year, 24, 'out', 0.5, 2), { from: 6, to: 23 });
-  assert.deepEqual(resizeSpan(year, 24, 100, 0.5, 2), { from: 0, to: 23 });
-  assert.deepEqual(resizeSpan(year, 24, 0, 0.5, 2), { from: 17, to: 18 });
-  assert.deepEqual(resizeSpan({ from: 0, to: 0 }, 1, 5, 0.5, 2), { from: 0, to: 0 });
-  assert.deepEqual(moveSpan(year, 24, -20), { from: 0, to: 11 });
-  assert.deepEqual(moveSpan(year, 24, 5), year);
-
-  for (const anchor of [0, 0.3, 1]) {
-    let span = { from: 0, to: 23 };
-    const lengths = [24];
-    while (span.to - span.from + 1 > 2) lengths.push((span = zoomSpan(span, 24, 'in', anchor, 2)).to - span.from + 1);
-    while (span.to - span.from + 1 < 24) lengths.push((span = zoomSpan(span, 24, 'out', anchor, 2)).to - span.from + 1);
-    assert.deepEqual(span, { from: 0, to: 23 });
-    assert.ok(lengths.length < 20 && lengths.every((length, index) => index === 0 || length !== lengths[index - 1]));
-  }
-});
-
-test('INT-13: el tramo visible se convierte en meses', () => {
-  withPlan({ transactions: PACE }, (model) => {
-    assert.deepEqual(zoomedMonths(model, '2026-10.2026-11'), ['2026-10', '2026-11']);
-    assert.deepEqual(zoomedMonths(model, '2020-01.2026-10'), ['2026-10']);
-    assert.deepEqual(zoomedMonths(model, '2020-01.2020-02'), []);
-    assert.deepEqual(zoomedMonths(model, ''), []);
   });
 });
 
@@ -222,7 +191,7 @@ test('CAL-7: con los datos ficticios todo cuadra entre sí', () => {
   const plan = buildDemoPlan(new Date('2026-12-15T12:00:00Z'));
   withPlan(plan, (model) => {
     assert.equal(model.months.length, 24);
-    const total = sumByMonth(spendingIn(model.flows, ROOT), model.months);
+    const total = sumBySlot(spendingIn(model.flows, ROOT), model.months);
     for (const by of ['group', 'category', 'payee'] as const) {
       assert.deepEqual(totals(seriesOf(model, by), model.months.length), total, by);
     }
@@ -235,13 +204,25 @@ test('CAL-7: con los datos ficticios todo cuadra entre sí', () => {
       model.months.forEach((month, index) => {
         const { spending, income } = monthSummary(model, flows, month);
         assert.equal(spending, totals(seriesOf(model, 'group', ROOT, 0, flows), model.months.length)[index]);
-        assert.equal(movements(flows, ROOT, 'out', [month]).total, 0 - spending);
-        assert.equal(movements(flows, ROOT, '', [month]).total, income - spending);
+        const inside = inPeriod(flows, wholeMonths(month));
+        assert.equal(movements(inside, ROOT, 'out').total, 0 - spending);
+        assert.equal(movements(inside, ROOT, '').total, income - spending);
       });
     }
   });
 });
 
-test('la lista de meses cruza el cambio de año', () => {
-  assert.deepEqual(monthsBetween('2025-11', '2026-02'), ['2025-11', '2025-12', '2026-01', '2026-02']);
+test('CAL-10: el desglose va de mayor a menor en las fechas elegidas, con «Otros» al final, y los colores no cambian', () => {
+  const categories = Array.from({ length: 9 }, (_, n) => category(`c${n}`, 'casa'));
+  const transactions = [
+    ...categories.map((item, n) => move('2026-11-02', -(100 - n), { category_id: item.id })),
+    move('2026-12-02', -5, { category_id: 'c0' }), move('2026-12-02', -50, { category_id: 'c3' }), move('2026-12-02', -99, { category_id: 'c8' }),
+  ];
+  withPlan({ categories, transactions }, (model) => {
+    const { series } = breakdown(model, model.flows, ROOT, 'category', [MONTH], 0);
+    assert.deepEqual(series.map((item) => [item.id, item.total]), [['c8', 99], ['c3', 50], ['c0', 5]]);
+    const all = seriesOf(model, 'category');
+    assert.deepEqual([all[0]!.id, all.at(-1)!.id], ['c8', OTHER]);
+    assert.equal(all.find((item) => item.id === 'c0')!.color, series.find((item) => item.id === 'c0')!.color);
+  });
 });

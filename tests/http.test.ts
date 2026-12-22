@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { openReader, openWriter } from '../server/db.ts';
 import { DemoSource } from '../server/demo.ts';
 import { createApp } from '../server/http.ts';
+import { HistoryStore } from '../server/history.ts';
 import { SettingsStore } from '../server/settings.ts';
 import { SyncService } from '../server/sync.ts';
 import { temporaryFolder } from './helpers.ts';
@@ -25,10 +26,11 @@ async function withApp(work: (call: (method: string, path: string, host?: string
   writeFileSync(folder.path('secreto.txt'), 'secreto');
   const writer = openWriter(folder.path('test.sqlite'));
   const reader = openReader(folder.path('test.sqlite'));
-  const sync = new SyncService(writer, new DemoSource());
-  await sync.sync();
   const settings = new SettingsStore(folder.path('ajustes.sqlite'));
-  const server = createApp({ reader, sync, auth: null, settings, allowedHosts: ['app.test:8080'], webDir, version: 'v1.2' });
+  const history = new HistoryStore(folder.path('ajustes.sqlite'));
+  const sync = new SyncService(writer, new DemoSource(), (changes, at) => history.add(changes, at));
+  await sync.sync();
+  const server = createApp({ reader, sync, auth: null, settings, history, allowedHosts: ['app.test:8080'], webDir, version: 'v1.2' });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
   const { port } = server.address() as AddressInfo;
 
@@ -57,6 +59,7 @@ async function withApp(work: (call: (method: string, path: string, host?: string
     reader.close();
     writer.close();
     settings.close();
+    history.close();
     folder.remove();
   }
 }
@@ -103,6 +106,44 @@ test('CAL-1: entrega los datos de los gráficos y solo admite consultarlos', asy
     assert.equal(data.accounts.length, 4);
     assert.ok(data.flows.length > 300);
     assert.equal((await call('POST', '/api/data')).status, 405);
+  });
+});
+
+test('ACT-3 y ACT-4: al actualizar se cuenta lo que cambia y queda en el historial', async () => {
+  await withApp(async (call) => {
+    const json = async (path: string) => JSON.parse((await call('GET', path)).body);
+    assert.deepEqual((await json('/api/history')).map((entry: { counts: { downloaded: number } }) => entry.counts.downloaded > 300), [true]);
+
+    const { changes } = await json('/api/sync');
+    assert.deepEqual(changes, { added: 3, edited: 1, removed: 0, assigned: 2, downloaded: 0 });
+    assert.deepEqual(Object.values((await json('/api/sync')).changes), [0, 0, 0, 0, 0]);
+    // El traspaso nuevo cuenta una vez.
+    assert.deepEqual((await json('/api/sync')).changes, { added: 1, edited: 0, removed: 1, assigned: 0, downloaded: 0 });
+
+    const [last, middle, first] = await json('/api/history');
+    assert.deepEqual([last.counts.removed, middle.counts, first.counts.added], [1, changes, 0]);
+    const detail = await json(`/api/history?id=${middle.id}`);
+    assert.equal(detail.edited[0].before.amount - detail.edited[0].after.amount, 5_000);
+    assert.equal((await call('GET', '/api/history?id=99')).status, 404);
+    assert.equal((await call('GET', '/api/history?id=x')).status, 404);
+  });
+});
+
+test('ACT-1: abrir la página no pide datos a YNAB', async () => {
+  await withApp(async (call) => {
+    for (const path of ['/', '/api/overview', '/api/data', '/api/history']) await call('GET', path);
+    assert.equal(JSON.parse((await call('GET', '/api/history')).body).length, 1);
+  });
+});
+
+test('MOV-6: el registro de cada cuenta suma su saldo', async () => {
+  await withApp(async (call) => {
+    const { accounts } = JSON.parse((await call('GET', '/api/overview')).body);
+    for (const account of accounts) {
+      const register = JSON.parse((await call('GET', `/api/register?account=${account.id}`)).body);
+      assert.equal(register.reduce((total: number, item: { amount: number }) => total + item.amount, 0), account.balance, account.name);
+    }
+    assert.deepEqual(JSON.parse((await call('GET', '/api/register?account=no')).body), []);
   });
 });
 

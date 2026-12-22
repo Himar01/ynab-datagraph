@@ -1,21 +1,22 @@
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 
-import { NONE, ROOT, biggestChanges, breakdown, monthBefore, monthFlow, monthSummary, netWorth, planOf, shareOf, sum, totals } from '../calc.ts';
-import type { Span } from '../calc.ts';
+import { NONE, ROOT, biggestChanges, breakdown, monthFlow, monthSummary, netWorth, planOf, shareOf, sum, totals } from '../calc.ts';
+import type { Model } from '../calc.ts';
 import { Chart } from '../Chart.tsx';
-import { longMonth, monthName, percent, shortDate, shortMonth } from '../format.ts';
-import type { Zoom } from '../gestures.ts';
+import { longMonth, monthName, percent, plural, shortDate, slotShort } from '../format.ts';
 import { incomeOption, paceOption } from '../options.ts';
-import { Bars, Card, Change, ChartOrTable, groupPath, plural } from '../parts.tsx';
+import { Bars, Card, Change, ChartOrTable, groupPath } from '../parts.tsx';
 import type { SectionProps } from '../parts.tsx';
-import { LOCAL } from '../state.ts';
+import { addMonths, lastDay, monthSlots, monthsIn, wholeMonths } from '../period.ts';
+import type { Period } from '../period.ts';
+import { LOCAL, withPeriod } from '../state.ts';
 import type { View } from '../state.ts';
 import { colorOf, useTheme } from '../theme.ts';
 import { go, linkTo } from '../useView.ts';
 
 export function Resumen(props: SectionProps) {
-  const { model, view, money, month, flows } = props;
+  const { model, view, money, month, flows, period } = props;
   const theme = useTheme();
   const summary = useMemo(() => monthSummary(model, flows, month), [model, flows, month]);
   const { pace, income, spending, typicalSpending } = summary;
@@ -24,21 +25,10 @@ export function Resumen(props: SectionProps) {
   const label = ongoing ? 'Este mes' : longMonth(month);
   const day = pace.current.length;
 
-  // Aquí el zoom solo recorta los días que se ven; las cifras siguen siendo las del mes.
-  const [zoomed, setZoomed] = useState<{ month: string; span: Span } | null>(null);
   const size = Math.max(pace.average.length, day);
-  const active = zoomed?.month === month && zoomed.span.to < size ? zoomed.span : null;
-  const days = useMemo(() => active ?? { from: 0, to: size - 1 }, [active, size]);
-  const zoom: Zoom = {
-    size,
-    span: days,
-    min: Math.min(3, size),
-    focus: day - 1,
-    zoomed: active !== null,
-    onChange: (span) => setZoomed(span.to - span.from + 1 === size ? null : { month, span }),
-    onReset: () => setZoomed(null),
-  };
-  const option = useMemo(() => paceOption(pace, days, label, theme, money), [pace, days, label, theme, money]);
+  const option = useMemo(() => paceOption(pace, label, theme, money), [pace, label, theme, money]);
+  // Los enlaces llevan al mes que se está viendo, aunque las fechas elegidas sean más.
+  const only = withPeriod(wholeMonths(month), model.span);
   const difference = typicalSpending === null ? null : spending - typicalSpending;
   const similar = difference !== null && Math.abs(difference) <= Math.abs(typicalSpending!) * 0.02;
 
@@ -50,9 +40,8 @@ export function Resumen(props: SectionProps) {
         : `${ongoing ? 'Vas gastando' : `En ${name} gastaste`} ${difference < 0 ? 'menos' : 'más'} de lo habitual`;
 
   const worth = useMemo(() => {
-    const position = model.months.indexOf(month);
-    const months = model.months.slice(Math.max(0, position - 1), position + 1);
-    return totals(netWorth(model, months, view.xa), months.length);
+    const months = [addMonths(month, -1), month].filter((item) => item >= model.months[0]!);
+    return totals(netWorth(model, months.map(lastDay), view.xa), months.length);
   }, [model, month, view.xa]);
   const worthChange = worth.length > 1 ? worth[1]! - worth[0]! : null;
   const averageRate =
@@ -69,19 +58,19 @@ export function Resumen(props: SectionProps) {
             {ongoing ? 'Llevas' : 'Gastaste'} <b>{money.short(spending)}</b> en {name}.
             {typicalSpending !== null &&
               (ongoing ? ` A día ${day} sueles llevar ${money.short(typicalSpending)}.` : ` La media de los meses anteriores es ${money.short(typicalSpending)}.`)}
+            {monthsIn(period).length > 1 && ' El Resumen enseña un solo mes: el último de las fechas elegidas.'}
           </p>
         </div>
         <ChartOrTable
           id="ritmo"
           view={view}
-          zoom={zoom}
-          chart={<Chart label="Gasto acumulado día a día, comparado con lo habitual" option={option} zoom={zoom} />}
+          chart={<Chart label="Gasto acumulado día a día, comparado con lo habitual" option={option} />}
           head={['Día', label, 'Lo habitual']}
           rows={Array.from({ length: size }, (_, index) => [
             String(index + 1),
             index < day ? money.full(pace.current[index]!) : '',
             pace.average.length > 0 ? money.full(pace.average[index]!) : '',
-          ]).slice(days.from, days.to + 1)}
+          ])}
         >
           <p className="muted">
             Línea continua: {ongoing ? 'este mes' : name}.
@@ -94,14 +83,14 @@ export function Resumen(props: SectionProps) {
       <Review {...props} />
 
       <div className="figures">
-        <Figure name="Gastado" value={money.short(spending)} href={linkTo(view, { ...LOCAL, s: 'gastos', n: 1 })}>
+        <Figure name="Gastado" value={money.short(spending)} href={linkTo(view, { ...LOCAL, ...only, s: 'gastos' })}>
           {difference !== null && (
             <>
               <Change amount={difference} money={money} good={difference <= 0} /> frente a lo habitual
             </>
           )}
         </Figure>
-        <Figure name="Ingresado" value={money.short(income)} href={linkTo(view, { ...LOCAL, s: 'movimientos', n: 1, k: 'in' })}>
+        <Figure name="Ingresado" value={money.short(income)} href={linkTo(view, { ...LOCAL, ...only, s: 'movimientos', k: 'in' })}>
           {summary.averageIncome !== null && `Media mensual: ${money.short(summary.averageIncome)}`}
         </Figure>
         <Figure name="Ahorrado" value={money.short(income - spending)} href={linkTo(view, { ...LOCAL, s: 'flujo' })}>
@@ -146,7 +135,7 @@ function Review({ model, view, money, month, flows }: SectionProps) {
     <div className="notice review">
       <b>Por revisar</b>
       {loose.length > 0 && (
-        <a href={linkTo(view, { ...LOCAL, s: 'movimientos', n: 1, ...groupPath(NONE) })}>
+        <a href={linkTo(view, { ...LOCAL, ...withPeriod(wholeMonths(month), model.span), s: 'movimientos', ...groupPath(NONE) })}>
           {plural(loose.length, 'movimiento', 'movimientos')} sin categoría ({money.short(sum(loose.map((flow) => flow.amount)))})
         </a>
       )}
@@ -164,7 +153,7 @@ function TopGroups({ model, view, money, month, flows }: SectionProps) {
   // Todos los grupos caben en un tramo: así ninguno queda escondido en «Otros».
   const series = useMemo(() => breakdown(model, flows, ROOT, 'group', [month], 0, model.groups.length + 1).series, [model, flows, month]);
   const amounts = series.map((item) => item.total);
-  const top = series.filter((item) => item.total > 0).sort((a, b) => b.total - a.total).slice(0, TOP);
+  const top = series.filter((item) => item.total > 0).slice(0, TOP);
   return (
     <Card title="¿En qué se me va?" note="Pulsa un grupo para ver sus categorías.">
       {top.length === 0 ? (
@@ -176,7 +165,7 @@ function TopGroups({ model, view, money, month, flows }: SectionProps) {
             name: item.name,
             amount: item.total,
             color: colorOf(theme, item.color),
-            href: linkTo(view, { ...LOCAL, s: 'gastos', n: 1, ...groupPath(item.id) }),
+            href: linkTo(view, { ...LOCAL, ...withPeriod(wholeMonths(month), model.span), s: 'gastos', ...groupPath(item.id) }),
             value: (
               <>
                 {money.short(item.total)} <small>{percent(shareOf(item.total, amounts) ?? 0)}</small>
@@ -208,7 +197,7 @@ function Changes({ model, view, money, month, flows }: SectionProps) {
             name: item.name,
             // Un gasto anual no es una subida inesperada: se dice si el año pasado también lo hubo.
             note: `${money.short(item.now)}, media ${money.short(item.before)}${
-              item.change > 0 && item.lastYear > item.before ? `. En ${longMonth(monthBefore(month, 12))}: ${money.short(item.lastYear)}` : ''
+              item.change > 0 && item.lastYear > item.before ? `. En ${longMonth(addMonths(month, -12))}: ${money.short(item.lastYear)}` : ''
             }`,
             amount: item.change,
             color: item.change > 0 ? 'var(--bad)' : 'var(--good)',
@@ -226,17 +215,17 @@ const RECENT = 6;
 
 function LastMonths({ model, view, money, month, flows }: SectionProps) {
   const theme = useTheme();
-  const months = useMemo(() => model.months.slice(Math.max(0, model.months.indexOf(month) + 1 - RECENT), model.months.indexOf(month) + 1), [model, month]);
-  const flow = useMemo(() => monthFlow(flows, months), [flows, months]);
-  const option = useMemo(() => incomeOption(months, flow, theme, money), [months, flow, theme, money]);
+  const slots = useMemo(() => monthSlots(wholeMonths([addMonths(month, 1 - RECENT), model.months[0]!].sort()[1]!, month)), [model, month]);
+  const flow = useMemo(() => monthFlow(flows, slots.map((slot) => slot.id)), [flows, slots]);
+  const option = useMemo(() => incomeOption(slots, flow, theme, money), [slots, flow, theme, money]);
   return (
     <Card title="¿Gasto menos de lo que gano?">
       <ChartOrTable
         id="meses"
         view={view}
-        chart={<Chart label="Ingresos y gastos de los últimos meses" option={option} onClick={({ dataIndex, seriesId }) => go(monthOf(model.current, months[dataIndex]!, seriesId))} />}
+        chart={<Chart label="Ingresos y gastos de los últimos meses" option={option} onClick={({ dataIndex, seriesId }) => go(movementsIn(model, slots[dataIndex]!, seriesId))} />}
         head={['Mes', 'Ingresos', 'Gastos', 'Resultado']}
-        rows={months.map((item, index) => [shortMonth(item), money.full(flow.income[index]!), money.full(flow.spending[index]!), money.full(flow.net[index]!)]).reverse()}
+        rows={slots.map((slot, index) => [slotShort(slot), money.full(flow.income[index]!), money.full(flow.spending[index]!), money.full(flow.net[index]!)]).reverse()}
       >
         <IncomeKey />
       </ChartOrTable>
@@ -244,9 +233,9 @@ function LastMonths({ model, view, money, month, flows }: SectionProps) {
   );
 }
 
-// Movimientos de un mes, al pulsar una barra de ingresos o de gastos.
-export const monthOf = (current: string, month: string, kind: string): Partial<View> => ({
-  ...LOCAL, s: 'movimientos', m: month === current ? '' : month, n: 1, k: kind === 'in' ? 'in' : 'out',
+// Movimientos de un día o de un mes, al pulsar una barra de ingresos o de gastos.
+export const movementsIn = (model: Model, period: Period, kind: string): Partial<View> => ({
+  ...LOCAL, ...withPeriod(period, model.span), s: 'movimientos', k: kind === 'in' ? 'in' : 'out',
 });
 
 export const IncomeKey = () => {
