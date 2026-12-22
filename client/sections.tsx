@@ -2,11 +2,12 @@ import { useMemo, useState } from 'react';
 
 import type { OverviewResponse } from './api.ts';
 import { OTHER, breakdown, monthSummary, movements, nameOf, netWorth, signed, spendingIn, sum, sumByMonth, totals } from './calc.ts';
-import type { By, Flow, Path } from './calc.ts';
+import type { By, Flow, Path, Span } from './calc.ts';
 import { Chart } from './Chart.tsx';
 import { longDate, longMonth, monthName, percent, shortDate, shortMonth } from './format.ts';
+import type { Zoom } from './gestures.ts';
 import { netWorthOption, paceOption, spendingOption } from './options.ts';
-import { ChartOrTable, Legend, Segmented, lengthOf, rangeText } from './parts.tsx';
+import { ChartOrTable, Legend, Segmented, lengthOf, monthZoom, rangeText } from './parts.tsx';
 import type { Context } from './parts.tsx';
 import { LOCAL } from './state.ts';
 import type { View } from './state.ts';
@@ -32,8 +33,23 @@ export function Resumen({ model, view, money, month, flows }: SectionProps) {
   const ongoing = month === model.current;
   const name = monthName(month);
   const label = ongoing ? 'Este mes' : longMonth(month);
-  const option = useMemo(() => paceOption(pace, label, theme, money), [pace, label, theme, money]);
   const day = pace.current.length;
+
+  // Aquí el zoom solo recorta los días que se ven; las cifras siguen siendo las del mes.
+  const [zoomed, setZoomed] = useState<{ month: string; span: Span } | null>(null);
+  const size = Math.max(pace.average.length, day);
+  const active = zoomed?.month === month && zoomed.span.to < size ? zoomed.span : null;
+  const days = useMemo(() => active ?? { from: 0, to: size - 1 }, [active, size]);
+  const zoom: Zoom = {
+    size,
+    span: days,
+    min: Math.min(3, size),
+    focus: day - 1,
+    zoomed: active !== null,
+    onChange: (span) => setZoomed(span.to - span.from + 1 === size ? null : { month, span }),
+    onReset: () => setZoomed(null),
+  };
+  const option = useMemo(() => paceOption(pace, days, label, theme, money), [pace, days, label, theme, money]);
   const difference = typicalSpending === null ? null : spending - typicalSpending;
   const similar = difference !== null && Math.abs(difference) <= Math.abs(typicalSpending!) * 0.02;
 
@@ -69,13 +85,14 @@ export function Resumen({ model, view, money, month, flows }: SectionProps) {
         <ChartOrTable
           id="ritmo"
           view={view}
-          chart={<Chart label="Gasto acumulado día a día, comparado con lo habitual" option={option} />}
+          zoom={zoom}
+          chart={<Chart label="Gasto acumulado día a día, comparado con lo habitual" option={option} zoom={zoom} />}
           head={['Día', label, 'Lo habitual']}
-          rows={Array.from({ length: Math.max(pace.average.length, day) }, (_, index) => [
+          rows={Array.from({ length: size }, (_, index) => [
             String(index + 1),
             index < day ? money.full(pace.current[index]!) : '',
             pace.average.length > 0 ? money.full(pace.average[index]!) : '',
-          ])}
+          ]).slice(days.from, days.to + 1)}
         >
           <p className="muted">
             Línea continua: {ongoing ? 'este mes' : name}.
@@ -137,7 +154,9 @@ function Change({ amount, money, good }: { amount: number; money: Context['money
 
 const BY_NAMES: Record<By, string> = { group: 'Grupos', category: 'Categorías', payee: 'Beneficiarios' };
 
-export function Gastos({ model, view, money, flows, months }: SectionProps) {
+export function Gastos(props: SectionProps) {
+  const { model, view, money, flows, months } = props;
+  const zoom = monthZoom(props, months);
   const theme = useTheme();
   const path = { ...pathOf(view), payee: '' };
   const choices: By[] = view.c !== '' ? ['payee'] : view.g !== '' ? ['category', 'payee'] : ['group', 'category', 'payee'];
@@ -171,6 +190,7 @@ export function Gastos({ model, view, money, flows, months }: SectionProps) {
     s: 'movimientos',
     m: month === model.current ? '' : month,
     n: 1,
+    z: '',
   });
 
   return (
@@ -203,6 +223,7 @@ export function Gastos({ model, view, money, flows, months }: SectionProps) {
           <ChartOrTable
             id="gasto"
             view={view}
+            zoom={zoom}
             chart={
               visible.length === 0 ? (
                 <p className="empty">Has quitado todos los elementos. Devuelve alguno desde la lista.</p>
@@ -210,6 +231,7 @@ export function Gastos({ model, view, money, flows, months }: SectionProps) {
                 <Chart
                   label="Barras apiladas con el gasto de cada mes"
                   option={option}
+                  zoom={zoom}
                   onClick={({ dataIndex, seriesId }) =>
                     go(by === 'payee' && seriesId !== OTHER ? movementsOf(seriesId, months[dataIndex]!) : enter(seriesId))
                   }
@@ -232,8 +254,8 @@ export function Gastos({ model, view, money, flows, months }: SectionProps) {
               .reverse()}
           >
             <p className="muted">
-              <span className="with-mouse">Pulsa una barra para entrar en ella.</span>
-              <span className="with-touch">Toca una barra para ver el importe. Para entrar, usa la flecha de la lista.</span>
+              <span className="with-mouse">Pulsa una barra para entrar. Rueda para acercar o alejar; arrastra para moverte.</span>
+              <span className="with-touch">Toca para ver el importe y pellizca para acercar. Para entrar, usa la flecha de la lista.</span>
             </p>
           </ChartOrTable>
           <div>
@@ -302,7 +324,9 @@ const ACCOUNT_TYPES: Record<string, string> = {
   otherDebt: 'Otra deuda',
 };
 
-export function Patrimonio({ model, view, money, months, overview }: SectionProps & { overview: OverviewResponse }) {
+export function Patrimonio(props: SectionProps & { overview: OverviewResponse }) {
+  const { model, view, money, months, overview } = props;
+  const zoom = monthZoom(props, months);
   const theme = useTheme();
   const [showEmpty, setShowEmpty] = useState(false);
   const accounts = useMemo(() => netWorth(model, months, view.xa), [model, months, view.xa]);
@@ -330,7 +354,8 @@ export function Patrimonio({ model, view, money, months, overview }: SectionProp
         <ChartOrTable
           id="patrimonio"
           view={view}
-          chart={<Chart label="Patrimonio al final de cada mes" option={option} />}
+          zoom={zoom}
+          chart={<Chart label="Patrimonio al final de cada mes" option={option} zoom={zoom} />}
           head={['Mes', ...inTable.map((account) => account.name), 'Total']}
           rows={months
             .map((month, index) => [shortMonth(month), ...inTable.map((account) => money.full(account.values[index]!)), money.full(total[index]!)])

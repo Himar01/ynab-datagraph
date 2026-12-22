@@ -1,6 +1,6 @@
 // Aspecto de cada gráfico en ECharts.
 
-import type { AccountSeries, Pace, Series } from './calc.ts';
+import type { AccountSeries, Pace, Series, Span } from './calc.ts';
 import { shareOf, sum } from './calc.ts';
 import { longMonth, percent, shortMonth } from './format.ts';
 import type { Money } from './format.ts';
@@ -103,14 +103,18 @@ export function spendingOption(months: string[], series: Series[], theme: Theme,
   };
 }
 
-export function paceOption(pace: Pace, thisMonth: string, theme: Theme, money: Money) {
-  const { current, average } = pace;
+export function paceOption(pace: Pace, days: Span, thisMonth: string, theme: Theme, money: Money) {
+  const visible = (values: number[]): number[] => values.slice(days.from, days.to + 1);
+  const current = visible(pace.current);
+  const average = visible(pace.average);
+  const dayOf = (index: number): number => days.from + index + 1;
+  const few = days.to - days.from < 12;
   const main = theme.series[0]!;
   const common = base(
     theme,
-    Array.from({ length: Math.max(average.length, current.length) }, (_, index) => String(index + 1)),
+    Array.from({ length: days.to - days.from + 1 }, (_, index) => String(dayOf(index))),
     money,
-    (index) => `Hasta el día ${index + 1}`,
+    (index) => `Hasta el día ${dayOf(index)}`,
     (index) => [
       ...(index < current.length ? [{ color: main, name: thisMonth, value: money.full(current[index]!) }] : []),
       ...(average.length > 0 ? [{ color: theme.muted, name: 'Lo habitual', value: money.full(average[index]!) }] : []),
@@ -125,7 +129,7 @@ export function paceOption(pace: Pace, thisMonth: string, theme: Theme, money: M
     xAxis: {
       ...common.xAxis,
       boundaryGap: false,
-      axisLabel: { ...common.xAxis.axisLabel, interval: (index: number) => index === 0 || (index + 1) % 5 === 0 },
+      axisLabel: { ...common.xAxis.axisLabel, interval: (index: number) => few || index === 0 || dayOf(index) % 5 === 0 },
     },
     series: [
       { ...line, id: 'average', name: 'Lo habitual', data: average, color: theme.muted, lineStyle: { width: 2, type: [6, 4] } },

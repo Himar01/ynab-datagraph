@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 
 import { getData, getOverview, requestSync } from './api.ts';
 import type { OverviewResponse } from './api.ts';
-import { applyFilters, openDataset, periodMonths } from './calc.ts';
+import { applyFilters, openDataset, periodMonths, zoomedMonths } from './calc.ts';
 import type { Model } from './calc.ts';
 import { moneyFormat } from './format.ts';
 import { FilterBar, lengthOf } from './parts.tsx';
@@ -128,10 +128,16 @@ function App() {
 
 function Body({ model, overview, money }: { model: Model; overview: OverviewResponse; money: ReturnType<typeof moneyFormat> }): ReactNode {
   const view = useView();
-  const month = model.months.includes(view.m) ? view.m : model.current;
+  const end = model.months.includes(view.m) ? view.m : model.current;
   const length = lengthOf(view);
   const flows = useMemo(() => applyFilters(model.flows, { accounts: view.xa, categories: view.xc }), [model, view.xa.join(), view.xc.join()]);
-  const months = useMemo(() => periodMonths(model, month, length), [model, month, length]);
+  // El Resumen es siempre de un mes entero.
+  const zoom = view.s === 'resumen' ? '' : view.z;
+  const months = useMemo(() => {
+    const zoomed = zoomedMonths(model, zoom);
+    return zoomed.length > 0 ? zoomed : periodMonths(model, end, length);
+  }, [model, end, length, zoom]);
+  const month = months.at(-1)!;
   const props = { model, view, money, month, months, flows };
 
   // Al cambiar de sección o de nivel, el teclado y los lectores de pantalla siguen en el título nuevo.

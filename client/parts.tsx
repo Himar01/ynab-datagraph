@@ -3,10 +3,11 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
-import { isGroupExcluded, shareOf, sum, toggle, toggleCategory, toggleGroup } from './calc.ts';
+import { isGroupExcluded, moveSpan, periodMonths, shareOf, sum, toggle, toggleCategory, toggleGroup, zoomSpan } from './calc.ts';
 import type { Model } from './calc.ts';
 import { longMonth, percent, shortMonth } from './format.ts';
 import type { Money } from './format.ts';
+import type { Zoom } from './gestures.ts';
 import { LENGTHS } from './state.ts';
 import type { View } from './state.ts';
 import { go } from './useView.ts';
@@ -51,7 +52,14 @@ export function Segmented<T extends string | number>({ label, options, value, on
 export function FilterBar({ context, months }: { context: Context; months: string[] }) {
   const { model, view, month } = context;
   const position = model.months.indexOf(month);
+  const first = model.months.indexOf(months[0]!);
   const step = (change: number) => {
+    // Con zoom se mueve el tramo entero.
+    if (view.z !== '') {
+      const span = moveSpan({ from: first, to: position }, model.months.length, change);
+      go({ z: spanText(model, span.from, span.to) });
+      return;
+    }
     const next = model.months[position + change]!;
     go({ m: next === model.current ? '' : next });
   };
@@ -60,7 +68,7 @@ export function FilterBar({ context, months }: { context: Context; months: strin
   return (
     <div className="filters">
       <div className="stepper">
-        <button type="button" aria-label="Mes anterior" disabled={position <= 0} onClick={() => step(-1)}>
+        <button type="button" aria-label="Mes anterior" disabled={(view.z === '' ? position : first) <= 0} onClick={() => step(-1)}>
           <Arrow back />
         </button>
         <span aria-live="polite">{rangeText(months)}</span>
@@ -72,8 +80,8 @@ export function FilterBar({ context, months }: { context: Context; months: strin
         <Segmented
           label="Periodo"
           options={lengths.map((value) => ({ value, text: PERIOD_NAMES[value]!, label: PERIOD_LABELS[value]! }))}
-          value={lengthOf(view)}
-          onChange={(n) => go({ n })}
+          value={view.z === '' ? lengthOf(view) : -1}
+          onChange={(n) => go({ n, z: '' })}
         />
       )}
       <Menu title="Cuentas">
@@ -160,7 +168,7 @@ function ActiveFilters({ context: { model, view } }: { context: Context }) {
         </li>
       ))}
       <li>
-        <button type="button" className="link" onClick={() => go({ m: '', xa: [], xc: [] })}>
+        <button type="button" className="link" onClick={() => go({ m: '', z: '', xa: [], xc: [] })}>
           {all.length > 0 ? 'Quitar filtros' : 'Volver al mes actual'}
         </button>
       </li>
@@ -285,11 +293,59 @@ export function Legend({ items, off, money }: { items: LegendItem[]; off: string
   );
 }
 
+// ---------- Zoom (INT-13) ----------
+
+const spanText = (model: Model, from: number, to: number): string => `${model.months[from]}.${model.months[to]}`;
+
+// En los gráficos por meses, el zoom cambia los meses que se ven: total, leyenda y tabla cambian con él.
+export function monthZoom({ model, view }: Context, months: string[]): Zoom {
+  const span = { from: model.months.indexOf(months[0]!), to: model.months.indexOf(months.at(-1)!) };
+  return {
+    size: model.months.length,
+    span,
+    min: 2,
+    focus: span.to,
+    zoomed: view.z !== '',
+    onChange: ({ from, to }, gesture) => {
+      const end = model.months.includes(view.m) ? view.m : model.current;
+      const chosen = periodMonths(model, end, lengthOf(view));
+      const same = model.months[from] === chosen[0] && model.months[to] === chosen.at(-1);
+      go({ z: same ? '' : spanText(model, from, to) }, gesture && view.z !== '');
+    },
+    onReset: () => go({ z: '' }),
+  };
+}
+
+function ZoomButtons({ zoom }: { zoom: Zoom }) {
+  const { size, span, min, focus } = zoom;
+  const length = span.to - span.from + 1;
+  const anchor = Math.max(0, Math.min(1, (focus - span.from + 0.5) / length));
+  const change = (direction: 'in' | 'out') => zoom.onChange(zoomSpan(span, size, direction, anchor, min), false);
+  return (
+    <>
+      {zoom.zoomed && (
+        <button type="button" className="link" onClick={zoom.onReset}>
+          Quitar zoom
+        </button>
+      )}
+      <div className="segmented" role="group" aria-label="Zoom">
+        <button type="button" className="square" aria-label="Alejar" title="Alejar" disabled={length >= size} onClick={() => change('out')}>
+          −
+        </button>
+        <button type="button" className="square" aria-label="Acercar" title="Acercar" disabled={length <= min} onClick={() => change('in')}>
+          +
+        </button>
+      </div>
+    </>
+  );
+}
+
 // ---------- Gráfico o tabla (INT-9) ----------
 
-export function ChartOrTable({ id, view, chart, head, rows, children }: {
+export function ChartOrTable({ id, view, zoom, chart, head, rows, children }: {
   id: string;
   view: View;
+  zoom: Zoom;
   chart: ReactNode;
   head: string[];
   rows: ReactNode[][];
@@ -300,12 +356,15 @@ export function ChartOrTable({ id, view, chart, head, rows, children }: {
     <div>
       <div className="chart-head">
         <div>{children}</div>
-        <Segmented
-          label="Ver como"
-          options={[{ value: 0, text: 'Gráfico' }, { value: 1, text: 'Tabla' }]}
-          value={asTable ? 1 : 0}
-          onChange={(value) => go({ t: value === (asTable ? 1 : 0) ? view.t : toggle(view.t, id) })}
-        />
+        <div className="chart-tools">
+          <ZoomButtons zoom={zoom} />
+          <Segmented
+            label="Ver como"
+            options={[{ value: 0, text: 'Gráfico' }, { value: 1, text: 'Tabla' }]}
+            value={asTable ? 1 : 0}
+            onChange={(value) => go({ t: value === (asTable ? 1 : 0) ? view.t : toggle(view.t, id) })}
+          />
+        </div>
       </div>
       {asTable ? (
         <div className="table" tabIndex={0} role="region" aria-label="Tabla de datos">

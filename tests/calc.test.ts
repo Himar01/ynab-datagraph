@@ -5,7 +5,8 @@ import { test } from 'node:test';
 
 import {
   OTHER, applyFilters, breakdown, monthSummary, monthsBetween, movements, netWorth, openDataset, periodMonths,
-  shareOf, spendingIn, sumByMonth, toggleCategory, toggleGroup, totals, withShortNames,
+  moveSpan, resizeSpan, shareOf, spendingIn, sumByMonth, toggleCategory, toggleGroup, totals, withShortNames, zoomSpan,
+  zoomedMonths,
 } from '../client/calc.ts';
 import type { By, Model, Path } from '../client/calc.ts';
 import { loadDataset } from '../server/dataset.ts';
@@ -193,6 +194,36 @@ test('INT-3: cada nivel suma lo mismo que el elemento del que viene', () => {
         assert.equal(movements(model.flows, path, '', model.months).total, 0 - item.total);
       }
     }
+  });
+});
+
+test('INT-13: acercar y alejar no se sale de los datos y siempre avanza', () => {
+  const year = { from: 12, to: 23 };
+  assert.deepEqual(zoomSpan(year, 24, 'in', 1, 2), { from: 16, to: 23 });
+  assert.deepEqual(zoomSpan(year, 24, 'in', 0, 2), { from: 12, to: 19 });
+  assert.deepEqual(zoomSpan(year, 24, 'out', 0.5, 2), { from: 6, to: 23 });
+  assert.deepEqual(resizeSpan(year, 24, 100, 0.5, 2), { from: 0, to: 23 });
+  assert.deepEqual(resizeSpan(year, 24, 0, 0.5, 2), { from: 17, to: 18 });
+  assert.deepEqual(resizeSpan({ from: 0, to: 0 }, 1, 5, 0.5, 2), { from: 0, to: 0 });
+  assert.deepEqual(moveSpan(year, 24, -20), { from: 0, to: 11 });
+  assert.deepEqual(moveSpan(year, 24, 5), year);
+
+  for (const anchor of [0, 0.3, 1]) {
+    let span = { from: 0, to: 23 };
+    const lengths = [24];
+    while (span.to - span.from + 1 > 2) lengths.push((span = zoomSpan(span, 24, 'in', anchor, 2)).to - span.from + 1);
+    while (span.to - span.from + 1 < 24) lengths.push((span = zoomSpan(span, 24, 'out', anchor, 2)).to - span.from + 1);
+    assert.deepEqual(span, { from: 0, to: 23 });
+    assert.ok(lengths.length < 20 && lengths.every((length, index) => index === 0 || length !== lengths[index - 1]));
+  }
+});
+
+test('INT-13: el tramo visible se convierte en meses', () => {
+  withPlan({ transactions: PACE }, (model) => {
+    assert.deepEqual(zoomedMonths(model, '2026-10.2026-11'), ['2026-10', '2026-11']);
+    assert.deepEqual(zoomedMonths(model, '2020-01.2026-10'), ['2026-10']);
+    assert.deepEqual(zoomedMonths(model, '2020-01.2020-02'), []);
+    assert.deepEqual(zoomedMonths(model, ''), []);
   });
 });
 

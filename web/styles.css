@@ -151,9 +151,11 @@ header b { margin-right: 0.35rem; color: var(--text); }
 .split { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); align-items: start; gap: 2rem 3rem; margin-top: 1.5rem; }
 .split > div > * + p, .split > div > .link { margin-top: 0.75rem; }
 .chart-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 0.5rem; }
-.chart-head .segmented { flex: none; }
+.chart-tools { display: flex; flex: none; align-items: center; gap: 0.5rem; }
+.segmented .square { width: 2.5rem; padding: 0; font-size: 1.25rem; }
 /* El recuadro de datos aparece junto al dedo antes de recolocarse: sin esto, ensancha la página en el móvil. */
-.chart { height: 21rem; overflow-x: clip; }
+/* touch-action: con un dedo se desplaza la página; el pellizco es del gráfico. */
+.chart { height: 21rem; overflow-x: clip; touch-action: pan-x pan-y; }
 .hero .chart { height: 16rem; }
 .empty { padding: 4rem 1rem; text-align: center; color: var(--muted); }
 .with-touch { display: none; }
@@ -250,6 +252,9 @@ thead th { color: var(--muted); }
   .figures > * { padding: 0.9rem 0.75rem; }
   .figures > :nth-child(3) { border-left: 0; }
   .figures > :nth-child(n + 3) { border-top: 1px solid var(--line); }
+  .chart-head { flex-wrap: wrap; }
+  .chart-tools { width: 100%; justify-content: flex-end; }
+  .chart-tools .link { margin-right: auto; }
   .chart { height: 18rem; }
   .legend-toggle { grid-template-columns: 1.1rem minmax(0, 1fr) auto; gap: 0 0.7rem; }
   .legend-toggle > i, .legend-toggle > span:nth-child(2) { grid-row: 1 / 3; }

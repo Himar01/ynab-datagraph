@@ -20,9 +20,11 @@ export const useView = (): View => {
 // Dirección de la vista actual con algunos cambios, para los enlaces.
 export const linkTo = (view: View, change: Partial<View>): string => writeView({ ...view, ...change });
 
-export function go(change: Partial<View>): void {
+// `replace` no deja un paso en «atrás»: sirve para los gestos continuos.
+export function go(change: Partial<View>, replace = false): void {
   const hash = writeView({ ...readView(location.hash), ...change });
   if (hash === (location.hash || '#')) return;
-  history.pushState(null, '', hash);
+  if (replace) history.replaceState(null, '', hash);
+  else history.pushState(null, '', hash);
   window.dispatchEvent(new Event(CHANGED));
 }

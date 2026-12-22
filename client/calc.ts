@@ -166,6 +166,39 @@ export function periodMonths(model: Model, end: string, length: number): string[
   return length === 0 ? until : until.slice(-length);
 }
 
+// Tramo visible de un gráfico, con los dos extremos incluidos (INT-13).
+export interface Span {
+  from: number;
+  to: number;
+}
+
+const spanLength = (span: Span): number => span.to - span.from + 1;
+
+// Cambia la longitud del tramo dejando quieto el punto `anchor` (0 es el borde izquierdo y 1, el derecho).
+export function resizeSpan(span: Span, size: number, length: number, anchor: number, min: number): Span {
+  const next = Math.max(Math.min(min, size), Math.min(size, Math.round(length)));
+  const from = Math.round(span.from + anchor * spanLength(span) - anchor * next);
+  return moveSpan({ from, to: from + next - 1 }, size, 0);
+}
+
+export function zoomSpan(span: Span, size: number, direction: 'in' | 'out', anchor: number, min: number): Span {
+  const length = spanLength(span);
+  const next = direction === 'in' ? Math.min(length - 1, Math.round(length / 1.5)) : Math.max(length + 1, Math.round(length * 1.5));
+  return resizeSpan(span, size, next, anchor, min);
+}
+
+export function moveSpan(span: Span, size: number, steps: number): Span {
+  const length = spanLength(span);
+  const from = Math.max(0, Math.min(size - length, span.from + steps));
+  return { from, to: from + length - 1 };
+}
+
+// Los meses de un tramo escrito como «2026-03.2026-06». Vacío si no hay o si no toca ningún mes con datos.
+export function zoomedMonths(model: Model, zoom: string): string[] {
+  const [first, last] = zoom.split('.');
+  return last ? model.months.filter((month) => month >= first! && month <= last) : [];
+}
+
 export function sumByMonth(flows: Flow[], months: string[]): number[] {
   const position = new Map(months.map((month, index) => [month, index]));
   const totals = months.map(() => 0);

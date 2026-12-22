@@ -6,7 +6,7 @@ import type { View } from '../client/state.ts';
 
 test('INT-8: la vista se recupera igual desde la dirección', () => {
   const view: View = {
-    s: 'gastos', m: '2026-03', n: 24, xa: ['a1', 'a2'], xc: ['g1'], g: 'g2', c: 'c3', p: '', by: 'payee', o: 1,
+    s: 'gastos', m: '2026-03', n: 24, z: '2026-01.2026-03', xa: ['a1', 'a2'], xc: ['g1'], g: 'g2', c: 'c3', p: '', by: 'payee', o: 1,
     off: ['p1', 'other'], k: 'out', t: ['gasto'],
   };
   assert.deepEqual(readView(writeView(view)), view);
@@ -19,7 +19,7 @@ test('INT-8: la dirección solo lleva lo que difiere de lo normal', () => {
 });
 
 test('una dirección manipulada o antigua no rompe la app', () => {
-  for (const hash of ['', '#', '#s=nada&m=2026-13&n=7&o=-1&by=x&k=y', '#%%%', '#m=<script>&n=abc&o=1.5']) {
+  for (const hash of ['', '#', '#s=nada&z=2026-01&m=2026-13&n=7&o=-1&by=x&k=y', '#%%%', '#m=<script>&n=abc&o=1.5']) {
     assert.deepEqual(readView(hash), START, hash);
   }
 });

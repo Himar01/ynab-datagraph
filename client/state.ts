@@ -14,6 +14,8 @@ export interface View {
   // Último mes. Vacío es el actual, así que un favorito no se queda anclado.
   m: string;
   n: number;
+  // Tramo de meses al hacer zoom.
+  z: string;
   xa: string[];
   xc: string[];
   g: string;
@@ -27,11 +29,11 @@ export interface View {
 }
 
 export const START: View = {
-  s: 'resumen', m: '', n: 1, xa: [], xc: [], g: '', c: '', p: '', by: '', o: 0, off: [], k: '', t: [],
+  s: 'resumen', m: '', n: 1, z: '', xa: [], xc: [], g: '', c: '', p: '', by: '', o: 0, off: [], k: '', t: [],
 };
 
 // Lo que solo tiene sentido dentro de la vista actual.
-export const LOCAL: Partial<View> = { g: '', c: '', p: '', by: '', o: 0, off: [], k: '' };
+export const LOCAL: Partial<View> = { z: '', g: '', c: '', p: '', by: '', o: 0, off: [], k: '' };
 
 export function readView(hash: string): View {
   const params = new URLSearchParams(hash.replace(/^#/, ''));
@@ -44,6 +46,7 @@ export function readView(hash: string): View {
     s: oneOf(text('s') as Section, SECTIONS, START.s),
     m: /^\d{4}-(0[1-9]|1[0-2])$/.test(text('m')) ? text('m') : '',
     n: params.has('n') ? oneOf(Number(text('n')), LENGTHS, START.n) : START.n,
+    z: /^\d{4}-\d{2}\.\d{4}-\d{2}$/.test(text('z')) ? text('z') : '',
     xa: list('xa'),
     xc: list('xc'),
     g: text('g'),
