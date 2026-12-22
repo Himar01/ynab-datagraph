@@ -131,7 +131,7 @@ function Category({ id, name, steps, asTotal, model, view, money }: { id: string
   const at = (amount: number): number => (height === 0 ? HEIGHT / 2 : ((amount - low) / height) * HEIGHT);
   const level: Level = { kind: 'plan', id };
   const long = steps.length > FIT;
-  const { box, spot, hide, follow, ...pointer } = useSpot(long);
+  const { box, spot, hide, follow, ...pointer } = useSpot();
   const strip = useStrip(steps);
 
   return (
@@ -228,8 +228,8 @@ interface Spot {
 // Ancho del dibujo en el que caben los datos a un lado de cualquier columna.
 const ROOMY = 460;
 
-// Mes que está bajo el cursor o el dedo. Con el dedo se queda puesto hasta tocar en otro sitio.
-function useSpot(long: boolean) {
+// Mes que está bajo el cursor o el dedo. Con el dedo se queda puesto hasta tocar en otro sitio o mover la página.
+function useSpot() {
   const box = useRef<HTMLDivElement>(null);
   const [spot, setSpot] = useState<Spot | null>(null);
   const hide = () => setSpot(null);
@@ -240,7 +240,11 @@ function useSpot(long: boolean) {
       if (!box.current!.contains(event.target as Node)) hide();
     };
     document.addEventListener('pointerdown', outside);
-    return () => document.removeEventListener('pointerdown', outside);
+    document.addEventListener('scroll', hide);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('scroll', hide);
+    };
   }, [spot === null]);
 
   const place = (isIt: (column: DOMRect, index: number) => boolean) => {
@@ -262,8 +266,7 @@ function useSpot(long: boolean) {
     onPointerDown: find,
     onPointerMove: find,
     onPointerLeave: (event: PointerEvent) => event.pointerType === 'mouse' && hide(),
-    // El dedo ha empezado a mover la página. Si lo que se mueve es el dibujo, los datos van con su mes.
-    onPointerCancel: () => !long && hide(),
+    // Al desplazar el dibujo, los datos van con su mes.
     follow: () => spot && place((_, index) => index === spot.index),
   };
 }
