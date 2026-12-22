@@ -45,7 +45,11 @@ interface TooltipRow {
   color?: string;
   name: string;
   value: string;
+  // Título de las filas que siguen, como el nombre de una clase.
+  heading?: boolean;
 }
+
+const classRow = (klass: string | undefined): TooltipRow[] => (klass ? [{ name: 'Clase', value: klass }] : []);
 
 // Se construye con nodos de texto: los nombres vienen de YNAB y no deben interpretarse como HTML.
 function tooltipBox(title: string, rows: TooltipRow[]): HTMLElement {
@@ -56,6 +60,7 @@ function tooltipBox(title: string, rows: TooltipRow[]): HTMLElement {
   box.append(heading);
   for (const row of rows) {
     const line = document.createElement('div');
+    if (row.heading) line.className = 'heading';
     const key = document.createElement('i');
     if (row.color) key.style.background = row.color;
     const name = document.createElement('span');
@@ -111,18 +116,21 @@ export interface SpendingStyle {
   share: boolean;
 }
 
-export function spendingOption(slots: Slot[], series: Series[], { lines, share }: SpendingStyle, mark: Mark | null, theme: Theme, money: Money) {
+export function spendingOption(slots: Slot[], series: (Series & { klass?: string })[], { lines, share }: SpendingStyle, mark: Mark | null, theme: Theme, money: Money) {
   const total = slots.map((_, index) => sum(series.map((item) => item.values[index]!)));
   const common = base(theme, slots.map(slotShort), money, (index) => slotLong(slots[index]!), (index) => {
-    const rows: TooltipRow[] = series
-      .filter((item) => item.values[index] !== 0)
-      .sort((a, b) => b.values[index]! - a.values[index]!)
-      .map((item) => {
+    const shown = series.filter((item) => item.values[index] !== 0);
+    // Los grupos, bajo el nombre de su clase y en el mismo orden que la lista.
+    const rows = [...new Set(shown.map((item) => item.klass))].flatMap((klass): TooltipRow[] => {
+      const own = shown.filter((item) => item.klass === klass).sort((a, b) => b.values[index]! - a.values[index]!);
+      const lines = own.map((item): TooltipRow => {
         const value = item.values[index]!;
         const share = shareOf(value, series.map((other) => other.values[index]!));
         const text = share === null ? '' : ` · ${percent(share)}`;
         return { color: colorOf(theme, item.color), name: item.name, value: money.full(value) + text };
       });
+      return klass ? [{ name: klass, value: '', heading: true }, ...lines] : lines;
+    });
     rows.push({ name: 'Total', value: money.full(total[index]!) });
     // Un mes cortado no se compara con uno entero.
     if (index > 0 && !slots[index]!.cut && !slots[index - 1]!.cut) {
@@ -234,6 +242,8 @@ export function netWorthOption(slots: Slot[], accounts: AccountSeries[], total: 
 export interface Slice {
   id: string;
   name: string;
+  // La clase, si es un grupo.
+  klass?: string;
   color: number | null;
   amount: number;
 }
@@ -251,7 +261,7 @@ const sliceTooltip = (theme: Theme, slices: Slice[], money: Money) => ({
     const slice = slices.find((item) => item.id === data.id);
     if (!slice) return '';
     const share = shareOf(slice.amount, slices.map((item) => item.amount));
-    return tooltipBox(slice.name, [{ color: colorOf(theme, slice.color), name: 'Gasto', value: `${money.full(slice.amount)} · ${percent(share ?? 0)}` }]);
+    return tooltipBox(slice.name, [{ color: colorOf(theme, slice.color), name: 'Gasto', value: `${money.full(slice.amount)} · ${percent(share ?? 0)}` }, ...classRow(slice.klass)]);
   },
 });
 
@@ -380,6 +390,11 @@ export function pathOption(path: { from: Stream[]; to: Stream[]; total: number }
   const nameFor = (side: string, id: string): string => `${side}:${id}`;
   const shown = (name: string) => nodes.find((node) => nameFor(node.side, node.id) === name);
   const center = 'center:';
+  // El primer grupo de cada clase lleva encima el nombre de la clase. Los corchetes son órdenes para el gráfico.
+  const classTitle = (node: Stream): string => {
+    const before = path.to[path.to.findIndex((item) => item.id === node.id) - 1];
+    return node.klass && node.klass !== before?.klass ? `{klass|${node.klass.replace(/[{}|]/g, ' ')}}\n` : '';
+  };
   const faded = (id: string): boolean => chosen !== '' && chosen !== id;
   return {
     tooltip: {
@@ -388,7 +403,7 @@ export function pathOption(path: { from: Stream[]; to: Stream[]; total: number }
       formatter: ({ data }: { data: { name?: string; source?: string; target?: string } }) => {
         const node = shown(data.name ?? (data.source === center ? data.target! : data.source!));
         return node
-          ? tooltipBox(node.name, [{ name: 'Importe', value: `${money.full(node.amount)} · ${percent(node.amount / path.total)}` }])
+          ? tooltipBox(node.name, [{ name: 'Importe', value: `${money.full(node.amount)} · ${percent(node.amount / path.total)}` }, ...classRow(node.klass)])
           : tooltipBox('Todo el dinero', [{ name: 'Importe', value: money.full(path.total) }]);
       },
     },
@@ -403,8 +418,8 @@ export function pathOption(path: { from: Stream[]; to: Stream[]; total: number }
         top: 8,
         bottom: 8,
         nodeWidth: 12,
-        // Deja sitio a las dos líneas de texto de los grupos pequeños.
-        nodeGap: 34,
+        // Deja sitio a las tres líneas de texto de los grupos pequeños.
+        nodeGap: 46,
         draggable: false,
         layoutIterations: 0,
         cursor: 'pointer',
@@ -412,12 +427,13 @@ export function pathOption(path: { from: Stream[]; to: Stream[]; total: number }
         label: {
           color: theme.text,
           fontSize: 13,
-          lineHeight: 17,
+          lineHeight: 16,
+          rich: { klass: { color: theme.muted, fontSize: 12, fontWeight: 600, lineHeight: 16 } },
           width: narrow ? 118 : 215,
           overflow: 'break',
           formatter: ({ name }: { name: string }) => {
             const node = shown(name);
-            return node ? `${node.name}\n${money.short(node.amount)}` : '';
+            return node ? `${classTitle(node)}${node.name}\n${money.short(node.amount)}` : '';
           },
         },
         lineStyle: { color: 'target', opacity: 0.35, curveness: 0.5 },

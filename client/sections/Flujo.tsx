@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 
-import { NONE, ROOT, breakdown, moneyPath, monthFlow, rowsBy, savingsRate, spendingIn, sum, toggle } from '../calc.ts';
+import { NONE, ROOT, breakdown, byClassAmount, classNameOf, moneyPath, monthFlow, rowsBy, savingsRate, spendingIn, sum, toggle } from '../calc.ts';
 import type { Flow, TableRow } from '../calc.ts';
 import { Chart } from '../Chart.tsx';
 import { inPeriodText, percent, slotShort } from '../format.ts';
@@ -137,7 +137,7 @@ function MoneyPath({ model, view, money, inside, period }: SectionProps) {
               <Chart
                 label="Recorrido del dinero, de los ingresos a los grupos de gasto"
                 option={option}
-                height={Math.max(300, path.to.length * 62)}
+                height={Math.max(300, path.to.length * 72)}
                 onClick={({ data }) => {
                   // Un tramo va de un lado al centro o del centro al otro lado.
                   const end = data?.target?.startsWith('to:') ? data.target : (data?.source ?? data?.name ?? '');
@@ -145,9 +145,10 @@ function MoneyPath({ model, view, money, inside, period }: SectionProps) {
                 }}
               />
             }
-            head={['Destino', 'Importe', 'Parte']}
+            head={['Destino', ...(path.to.some((item) => item.klass) ? ['Clase'] : []), 'Importe', 'Parte']}
             rows={path.to.map((item) => [
               <Cell level={levelOf(item.id)}>{item.name}</Cell>,
+              ...(path.to.some((other) => other.klass) ? [item.klass ?? ''] : []),
               money.full(item.amount),
               percent(item.amount / path.total),
             ])}
@@ -216,13 +217,23 @@ function MonthTable({ model, view, money, inside, period }: SectionProps) {
       </button>
     </th>
   );
-  const groups = (list: typeof rows.spending) =>
-    list.flatMap((group) => [
-      <tr key={group.id}>
-        {opener(group.id, group.name)}
-        {cells(group.values, { kind: 'group', id: group.id })}
-      </tr>,
-      ...(open.includes(group.id) ? group.inner.map((row) => line(row, group.id === NONE ? { kind: 'group', id: NONE } : { kind: 'category', id: row.id }, `${group.id} ${row.id}`)) : []),
+  const groupLines = (group: (typeof rows.spending)[number]) => [
+    <tr key={group.id}>
+      {opener(group.id, group.name)}
+      {cells(group.values, { kind: 'group', id: group.id })}
+    </tr>,
+    ...(open.includes(group.id) ? group.inner.map((row) => line(row, group.id === NONE ? { kind: 'group', id: NONE } : { kind: 'category', id: row.id }, `${group.id} ${row.id}`)) : []),
+  ];
+  // El detalle de una clase solo tiene lo que cuenta como gasto.
+  const groups = (list: typeof rows.spending, isAside = false) =>
+    byClassAmount(model, list, (group) => sum(group.values)).flatMap((part) => [
+      ...(part.name === '' ? [] : [
+        <tr key={`${isAside} ${part.id}`} className="klass">
+          <th scope="row">{part.name}</th>
+          {cells(slots.map((_, index) => sum(part.items.map((group) => group.values[index]!))), isAside ? null : { kind: 'class', id: part.id })}
+        </tr>,
+      ]),
+      ...part.items.flatMap(groupLines),
     ]);
 
   return (
@@ -248,7 +259,7 @@ function MonthTable({ model, view, money, inside, period }: SectionProps) {
             {groups(rows.spending)}
             <tr className="strong"><th scope="row">Ahorrado</th>{cells(rows.totals.net, { kind: 'net', id: '' })}</tr>
             {rows.aside.length > 0 && <tr className="strong"><th scope="row">Aparte del gasto</th>{cells(rows.totals.aside, null)}</tr>}
-            {groups(rows.aside)}
+            {groups(rows.aside, true)}
           </tbody>
         </table>
       </div>

@@ -3,7 +3,9 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 
-import { byClass, className, isGroupExcluded, nameOf, shareOf, sum, toggle, toggleCategory, toggleGroup } from './calc.ts';
+import {
+  NONE, byClass, byClassAmount, className, classIdOf, classNameOf, classesOf, isGroupExcluded, nameOf, shareOf, sum, toggle, toggleCategory, toggleGroup,
+} from './calc.ts';
 import type { By, Flow, Group, Line, Model, Path } from './calc.ts';
 import { DateFilter } from './DatePicker.tsx';
 import { readLevels } from './detail.ts';
@@ -164,11 +166,11 @@ function ActiveFilters({ context: { model, view } }: { context: Context }) {
   const named = (ids: string[], items: { id: string; name: string; short?: string }[]) =>
     ids.flatMap((id) => {
       const item = items.find((candidate) => candidate.id === id);
-      return item ? [{ id, name: item.short ?? item.name }] : [];
+      return item ? [{ id, name: item.short ?? item.name, klass: item.short === undefined ? '' : classNameOf(model, id) }] : [];
     });
-  const chips = (key: 'xa' | 'xc', noun: string, items: { id: string; name: string }[]) =>
+  const chips = (key: 'xa' | 'xc', noun: string, items: { id: string; name: string; klass: string }[]) =>
     items.length > MAX_CHIPS
-      ? [{ id: key, name: `${items.length} ${noun}`, remove: () => go({ [key]: [] }) }]
+      ? [{ id: key, name: `${items.length} ${noun}`, klass: '', remove: () => go({ [key]: [] }) }]
       : items.map((item) => ({ ...item, remove: () => go({ [key]: view[key].filter((id) => id !== item.id) }) }));
 
   const all = [
@@ -181,7 +183,7 @@ function ActiveFilters({ context: { model, view } }: { context: Context }) {
       {all.map((chip) => (
         <li key={chip.id}>
           <button type="button" onClick={chip.remove} aria-label={`Quitar el filtro: sin ${chip.name}`}>
-            Sin {chip.name} <span aria-hidden="true">×</span>
+            Sin {chip.name} {chip.klass && <small>{chip.klass}</small>} <span aria-hidden="true">×</span>
           </button>
         </li>
       ))}
@@ -280,7 +282,7 @@ export interface RowItem {
   name: string;
   note?: ReactNode;
   // Título de apartado que va delante de esta fila.
-  heading?: string;
+  heading?: ReactNode;
   value: ReactNode;
   amount: number;
   color: string;
@@ -335,6 +337,16 @@ export function Rows({ items, view, off, diverging = false, inside = [] }: {
       })}
     </ul>
   );
+}
+
+// Filas de grupos, repartidas por clase: cada una con su nombre y su total, de mayor a menor (AJU-2).
+// Si las filas son solo una parte, `all` es lo que cuenta en el total. Sin `format` no se enseña.
+export function classRows(model: Model, items: RowItem[], format: ((amount: number) => ReactNode) | null, { off = [], all = items }: { off?: string[]; all?: { id: string; amount: number }[] } = {}): RowItem[] {
+  return byClassAmount<{ id: string; amount: number }>(model, items, (item) => item.amount, all).flatMap((part) => {
+    const total = sum(all.filter((item) => classIdOf(model, item.id) === part.id && !off.includes(item.id)).map((item) => item.amount));
+    const heading = <><span>{part.name}</span> {format && <span className="total">{format(total)}</span>}</>;
+    return (part.items as RowItem[]).map((item, index) => (index === 0 && part.name !== '' ? { ...item, heading } : item));
+  });
 }
 
 // Va debajo de unas filas con cuadro: cuánto suma lo que queda y cómo devolver lo quitado.
@@ -421,7 +433,7 @@ export function ChartOrTable({ id, view, chart, head, rows, children }: {
   id: string;
   view: View;
   chart: ReactNode;
-  head: string[];
+  head: ReactNode[];
   rows: ReactNode[][];
   children?: ReactNode;
 }) {
@@ -442,7 +454,7 @@ export function ChartOrTable({ id, view, chart, head, rows, children }: {
   );
 }
 
-function DataTable({ head, rows }: { head: string[]; rows: ReactNode[][] }) {
+function DataTable({ head, rows }: { head: ReactNode[]; rows: ReactNode[][] }) {
   return (
     <div className="table" tabIndex={0} role="region" aria-label="Tabla de datos">
       <table>
@@ -499,9 +511,11 @@ export function Card({ title, note, children }: { title: string; note?: ReactNod
 export function Trail({ view, model }: { view: View; model: Model }) {
   if (view.l + view.g + view.c + view.p === '' && view.o === 0) return null;
   const back = { s: 'gastos', p: '', k: '', q: '', grp: '', by: '', o: 0, off: [] } as const;
+  // Se ve la clase del grupo aunque no se haya entrado por ella.
+  const klass = view.l || (view.g !== '' && !model.settings.aside.includes(view.g) && classesOf(model).length > 0 ? classIdOf(model, view.g) : '');
   const steps = [
     { name: 'Todos los gastos', href: linkTo(view, { ...back, l: '', g: '', c: '' }) },
-    ...(view.l !== '' ? [{ name: className(model, view.l), href: linkTo(view, { ...back, g: '', c: '' }) }] : []),
+    ...(klass !== '' ? [{ name: className(model, klass), href: linkTo(view, { ...back, l: klass, g: '', c: '' }) }] : []),
     ...(view.g !== '' ? [{ name: nameOf(model, 'group', view.g), href: linkTo(view, { ...back, c: '' }) }] : []),
     ...(view.c !== '' && view.c !== view.g ? [{ name: nameOf(model, 'category', view.c), href: linkTo(view, back) }] : []),
     ...(view.p !== '' ? [{ name: nameOf(model, 'payee', view.p), href: '' }] : []),

@@ -6,7 +6,7 @@ import { Chart } from '../Chart.tsx';
 import type { Level, LevelKind } from '../detail.ts';
 import { longMonth, monthName, percent, plural, shortDate, slotShort } from '../format.ts';
 import { incomeOption, paceOption } from '../options.ts';
-import { Card, Change, ChartOrTable, Rows, WithShare, markOf, openLevel } from '../parts.tsx';
+import { Card, Change, ChartOrTable, Rows, WithShare, classRows, markOf, openLevel } from '../parts.tsx';
 import type { SectionProps } from '../parts.tsx';
 import { addMonths, isWhole, lastDay, monthOf, monthSlots, monthsIn, wholeMonths } from '../period.ts';
 import type { Period } from '../period.ts';
@@ -166,24 +166,37 @@ function TopGroups({ model, view, money, month, flows }: SectionProps) {
   // Todos los grupos caben en un tramo: así ninguno queda escondido en «Otros».
   const series = useMemo(() => breakdown(model, flows, ROOT, 'group', [month], 0, model.groups.length + 1).series, [model, flows, month]);
   const amounts = series.map((item) => item.total);
-  const top = series.filter((item) => item.total > 0).slice(0, TOP);
+  const spent = series.filter((item) => item.total > 0);
+  const [top, left] = [spent.slice(0, TOP), spent.slice(TOP)];
   return (
     <Card title="¿En qué se me va?" note="Pulsa un grupo para ver su detalle.">
       {top.length === 0 ? (
         <p>Sin gastos este mes.</p>
       ) : (
-        <Rows
-          view={view}
-          items={top.map((item) => ({
-            id: item.id,
-            name: item.name,
-            amount: item.total,
-            color: colorOf(theme, item.color),
-            level: { kind: 'group', id: item.id },
-            scope: wholeMonths(month),
-            value: <WithShare amount={item.total} amounts={amounts} money={money} />,
-          }))}
-        />
+        <>
+          <Rows
+            view={view}
+            items={classRows(
+              model,
+              top.map((item) => ({
+                id: item.id,
+                name: item.name,
+                amount: item.total,
+                color: colorOf(theme, item.color),
+                level: { kind: 'group', id: item.id },
+                scope: wholeMonths(month),
+                value: <WithShare amount={item.total} amounts={amounts} money={money} />,
+              })),
+              money.short,
+              { all: spent.map((item) => ({ id: item.id, amount: item.total })) },
+            )}
+          />
+          {left.length > 0 && (
+            <p className="muted">
+              Y {plural(left.length, 'grupo más', 'grupos más')}, con {money.short(sum(left.map((item) => item.total)))}.
+            </p>
+          )}
+        </>
       )}
     </Card>
   );

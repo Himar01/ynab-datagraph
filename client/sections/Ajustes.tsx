@@ -1,9 +1,9 @@
 import { useState } from 'react';
 
 import type { Settings } from '../../server/settings.ts';
-import { NONE, toggle } from '../calc.ts';
+import { NONE, byClass, toggle } from '../calc.ts';
 import type { Model } from '../calc.ts';
-import { Card, Check } from '../parts.tsx';
+import { Card, Check, MenuPart } from '../parts.tsx';
 import { Segmented } from '../pieces.tsx';
 import { APPEARANCES, setAppearance, useAppearance } from '../theme.ts';
 import type { Appearance } from '../theme.ts';
@@ -52,10 +52,14 @@ export function Ajustes({ model, onSave }: Props) {
         <Card title="Qué va aparte del gasto" note="Marca los grupos que no quieres contar como gasto, como ahorros o préstamos. Se verán en su propio apartado. Sin marcar ninguno, todo cuenta como en YNAB.">
           <fieldset disabled={saving}>
             <legend className="sr-only">Grupos aparte del gasto</legend>
-            {model.groups.filter((group) => group.id !== NONE).map((group) => (
-              <Check key={group.id} checked={settings.aside.includes(group.id)} onChange={() => save({ aside: toggle(settings.aside, group.id) })}>
-                {group.name}
-              </Check>
+            {byClass(model, model.groups.filter((group) => group.id !== NONE), (group) => group.id).map((part) => (
+              <MenuPart key={part.id} name={part.name}>
+                {part.items.map((group) => (
+                  <Check key={group.id} checked={settings.aside.includes(group.id)} onChange={() => save({ aside: toggle(settings.aside, group.id) })}>
+                    {group.name}
+                  </Check>
+                ))}
+              </MenuPart>
             ))}
           </fieldset>
         </Card>

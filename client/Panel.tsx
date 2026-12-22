@@ -4,13 +4,15 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactNode, RefObject } from 'react';
 
 import { getRegister } from './api.ts';
-import { OTHER, ROOT, inPeriod, nameOf, netWorth, orderOf, paletteOf, progressOf, shareOf, spendingIn, sum, sumBySlot, toggle, totals } from './calc.ts';
+import {
+  OTHER, ROOT, classNameOf, inPeriod, nameOf, netWorth, orderOf, paletteOf, progressOf, shareOf, spendingIn, sum, sumBySlot, toggle, totals,
+} from './calc.ts';
 import type { By, Flow, Line, Model, Path } from './calc.ts';
 import { flowsOf, groupOf, innerKind, meanOf, pathTo, piecesOf, readLevels, readOthers, usualOf, yearOf } from './detail.ts';
 import type { Level, LevelKind, Usual } from './detail.ts';
 import { inPeriodText, longDate, longMonth, percent, periodText, shortMonth } from './format.ts';
 import type { Money } from './format.ts';
-import { BY_NAMES, Change, Lines, Rows, WithShare, isSame } from './parts.tsx';
+import { BY_NAMES, Change, Lines, Rows, WithShare, classRows, isSame } from './parts.tsx';
 import type { SectionProps } from './parts.tsx';
 import { addDays, daysIn, lastDay, monthOf, readPeriod, samePeriod, wholeMonths } from './period.ts';
 import type { Period } from './period.ts';
@@ -165,6 +167,7 @@ function Detail(props: PanelProps) {
   const scope = chosen ?? (kind === 'plan' ? wholeMonths(month) : period);
   const base = useMemo(() => (view.s === 'gastos' ? { klass: view.l, group: view.g, category: view.c, payee: '' } : ROOT), [view.s, view.l, view.g, view.c]);
   const color = useMemo(() => colorFor(theme, model, view, base, levels, seen), [theme, model, view, base, levels, seen]);
+  const klass = kind === 'group' && classNameOf(model, levels.at(-1)!.id);
   const inner = { ...props, levels, scope, base, color, seen };
   const Body = kind === 'plan' ? PlanDetail : kind === 'worth' ? WorthDetail : kind === 'account' ? AccountDetail : FlowDetail;
   return (
@@ -186,7 +189,10 @@ function Detail(props: PanelProps) {
       <div className="panel-body">
         <p id="panel-name" className="panel-name" tabIndex={-1}>
           <i style={{ background: color }} />
-          <span>{nameFor(model, levels, scope)}</span>
+          <span>
+            {nameFor(model, levels, scope)}
+            {klass && <small>{klass}</small>}
+          </span>
         </p>
         <Body {...inner} />
       </div>
@@ -305,7 +311,17 @@ function FlowDetail(props: DetailProps) {
   const pieces = by ? piecesOf(model, list, by) : [];
   const amounts = pieces.map((piece) => piece.amount);
   const [whole, setWhole] = useState(false);
-  const cut = !whole && pieces.length > FEW + 1;
+  // Dentro de una clase no se repite su nombre.
+  const inClasses = by === 'group' && (base.klass ?? '') === '' && !levels.some((level) => level.kind === 'class');
+  // Los grupos salen todos: así cada clase suma lo que se ve debajo.
+  const cut = !whole && !inClasses && pieces.length > FEW + 1;
+  const rows = (cut ? pieces.slice(0, FEW) : pieces).map((piece) => ({
+    ...piece,
+    color: piece.amount < 0 ? 'var(--good)' : color,
+    level: { kind: by!, id: piece.id },
+    scope: readPeriod(view.dr) ?? undefined,
+    value: <WithShare amount={piece.amount} amounts={amounts} money={money} />,
+  }));
 
   return (
     <>
@@ -322,13 +338,7 @@ function FlowDetail(props: DetailProps) {
           <Rows
             view={view}
             inside={levels}
-            items={(cut ? pieces.slice(0, FEW) : pieces).map((piece) => ({
-              ...piece,
-              color: piece.amount < 0 ? 'var(--good)' : color,
-              level: { kind: by, id: piece.id },
-              scope: readPeriod(view.dr) ?? undefined,
-              value: <WithShare amount={piece.amount} amounts={amounts} money={money} />,
-            }))}
+            items={inClasses ? classRows(model, rows, money.short) : rows}
           />
           {cut && (
             <button type="button" className="link more" onClick={() => setWhole(true)}>

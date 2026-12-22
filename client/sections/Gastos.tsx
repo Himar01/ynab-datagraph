@@ -2,9 +2,9 @@ import { useMemo } from 'react';
 
 import {
   OTHER, PALETTE_SIZE, asideGroups, breakdown, classesOf, comparePeriods, dailySpending, lastComparableDay, nameOf, planOf, shareOf,
-  spendingIn, sum, sumBySlot, usedShare,
+  spendingIn, sum, sumBySlot, usedShare, withClass,
 } from '../calc.ts';
-import type { Breakdown, By, Path, PlanRow } from '../calc.ts';
+import type { Breakdown, By, Difference, Model, Path, PlanRow, Series } from '../calc.ts';
 import { Chart } from '../Chart.tsx';
 import { othersId } from '../detail.ts';
 import type { Level } from '../detail.ts';
@@ -12,7 +12,7 @@ import { inPeriodText, longDate, longMonth, ofPeriod, percent, periodText, plura
 import type { Money } from '../format.ts';
 import { donutOption, mosaicOption, spendingOption } from '../options.ts';
 import type { Slice } from '../options.ts';
-import { BY_NAMES, Card, Change, ChartOrTable, CutNote, HiddenNote, Lines, Rows, Title, Trail, WithShare, markOf, pathOf } from '../parts.tsx';
+import { BY_NAMES, Card, Change, ChartOrTable, CutNote, HiddenNote, Lines, Rows, Title, Trail, WithShare, classRows, markOf, pathOf } from '../parts.tsx';
 import type { RowItem, SectionProps } from '../parts.tsx';
 import { comparison, monthsIn, wholeMonths } from '../period.ts';
 import type { Period } from '../period.ts';
@@ -82,6 +82,19 @@ function useSeries(props: SectionProps) {
   return useMemo(() => chartSeries(props), [model, inside, period, slots, view.l, view.g, view.c, view.by, view.o, view.tab, view.v]);
 }
 
+// Los grupos van por clases. Dentro de una sola no hace falta: su nombre ya está en el título.
+const inClasses = (view: View, by: By): boolean => by === 'group' && view.l === '';
+
+const arranged = (model: Model, view: View, by: By, series: Series[]): (Series & { klass?: string })[] =>
+  inClasses(view, by) ? withClass(model, series, (item) => item.total) : series;
+
+// Con «Otros», parte de los grupos de una clase está ahí dentro: su total quedaría incompleto y no se enseña.
+const listInClasses = (model: Model, view: View, rows: RowItem[], money: Money): RowItem[] =>
+  classRows(model, rows, view.o === 0 && !rows.some((row) => row.id === OTHER) ? money.short : null, { off: view.off });
+
+// Una columna más en las tablas de grupos.
+const classColumn = (klass: string | undefined): string[] => (klass ? [klass] : []);
+
 // Lo que se abre al pulsar un elemento del gráfico.
 const levelOf = (view: View, by: By, id: string): Level =>
   id === OTHER ? { kind: 'other', id: othersId(by, (view.o + 1) * itemsPerPage(view)) } : { kind: by, id };
@@ -131,20 +144,29 @@ function Distribution(props: SectionProps) {
   const spending = useMemo(() => spendingIn(inside, path), [inside, path]);
   const total = sum(spending.map((flow) => flow.amount));
   const biggest = useMemo(() => [...spending].sort((a, b) => b.amount - a.amount).filter((flow) => flow.amount > 0), [spending]);
-  const items = series.filter((item) => item.total > 0);
+  const items = useMemo(() => arranged(model, view, by, series.filter((item) => item.total > 0)), [model, series, view.l, by]);
   const inFavor = series.filter((item) => item.total < 0);
-  const visible = useMemo(() => items.filter((item) => !view.off.includes(item.id)), [series, view.off]);
+  const visible = useMemo(() => items.filter((item) => !view.off.includes(item.id)), [items, view.off]);
+  const favor = inFavor.map((item): RowItem => ({
+    id: item.id,
+    name: item.name,
+    amount: item.total,
+    color: 'var(--good)',
+    level: levelOf(view, by, item.id),
+    value: <span className="good">+{money.short(0 - item.total)}</span>,
+  }));
   const form = view.v === 'donut' || view.v === 'map' ? view.v : '';
   const mark = useMark(props, by);
   const option = useMemo(() => {
-    const slices: Slice[] = visible.map((item) => ({ id: item.id, name: item.name, color: item.color, amount: item.total }));
+    const slices: Slice[] = visible.map((item) => ({ id: item.id, name: item.name, klass: item.klass, color: item.color, amount: item.total }));
     const marked = mark && { ...mark, slots: null };
     return form === 'map' ? mosaicOption(slices, marked, theme, money) : donutOption(slices, marked, theme, money);
   }, [visible, form, mark, theme, money]);
   const amounts = visible.map((item) => item.total);
+  const list = items.map((item) => seriesRow(item, amounts, theme, money, levelOf(view, by, item.id), view.off));
   const rows = (
     <>
-      <Rows view={view} off={view.off} items={items.map((item) => seriesRow(item, amounts, theme, money, levelOf(view, by, item.id), view.off))} />
+      <Rows view={view} off={view.off} items={inClasses(view, by) ? listInClasses(model, view, list, money) : list} />
       <HiddenNote amounts={items.map((item) => ({ id: item.id, amount: item.total }))} off={view.off} money={money} />
       <EmptyNote empty={empty} />
     </>
@@ -188,9 +210,9 @@ function Distribution(props: SectionProps) {
                 />
               )
             }
-            head={[BY_NAMES[by], 'Gasto', 'Parte']}
+            head={[BY_NAMES[by], ...classColumn(visible[0]?.klass && 'Clase'), 'Gasto', 'Parte']}
             rows={visible.map((item) => [
-              <Cell level={levelOf(view, by, item.id)}>{item.name}</Cell>, money.full(item.total), percent(shareOf(item.total, amounts) ?? 0),
+              <Cell level={levelOf(view, by, item.id)}>{item.name}</Cell>, ...classColumn(item.klass), money.full(item.total), percent(shareOf(item.total, amounts) ?? 0),
             ])}
           >
             <p className="muted">Pulsa {form === '' ? 'un nombre' : 'una parte'} para ver su detalle.{form === '' && ' El cuadro de color lo quita.'}</p>
@@ -210,14 +232,7 @@ function Distribution(props: SectionProps) {
             <Card title="Más entradas que gasto" note={`Reembolsos y devoluciones. No salen en el gráfico, pero restan: el gasto queda en ${money.short(total)}.`}>
               <Rows
                 view={view}
-                items={inFavor.map((item) => ({
-                  id: item.id,
-                  name: item.name,
-                  amount: item.total,
-                  color: 'var(--good)',
-                  level: levelOf(view, by, item.id),
-                  value: <span className="good">+{money.short(0 - item.total)}</span>,
-                }))}
+                items={inClasses(view, by) ? classRows(model, favor, null) : favor}
               />
             </Card>
           )}
@@ -252,15 +267,19 @@ export function Aside({ model, view, money, flows, period }: SectionProps) {
     <Card title="Aparte del gasto" note="No cuenta en los totales. El acumulado es desde el principio: en un préstamo, lo que falta por devolver.">
       <Rows
         view={view}
-        items={rows.map((row) => ({
-          id: row.id,
-          name: row.name,
-          note: `Acumulado: ${money.short(row.ever)}`,
-          amount: row.total,
-          color: row.total < 0 ? 'var(--good)' : 'var(--muted)',
-          level: { kind: 'group', id: row.id },
-          value: money.short(row.total),
-        }))}
+        items={classRows(
+          model,
+          rows.map((row) => ({
+            id: row.id,
+            name: row.name,
+            note: `Acumulado: ${money.short(row.ever)}`,
+            amount: row.total,
+            color: row.total < 0 ? 'var(--good)' : 'var(--muted)',
+            level: { kind: 'group', id: row.id },
+            value: money.short(row.total),
+          })),
+          money.short,
+        )}
       />
       <p>
         <a href={linkTo(view, { ...LOCAL, s: 'ajustes', tab: 'own' })}>Cambiar qué va aparte</a>
@@ -280,12 +299,14 @@ function Evolution(props: SectionProps) {
   const share = view.pct === 1;
 
   const byDay = slots[0]!.id.length === 10;
-  const { series, empty } = useSeries(props);
+  const { series: found, empty } = useSeries(props);
+  const series = useMemo(() => arranged(model, view, by, found), [model, found, view.l, by]);
   const visible = useMemo(() => series.filter((item) => !view.off.includes(item.id)), [series, view.off]);
   const mark = useMark(props, by);
   const option = useMemo(() => spendingOption(slots, visible, { lines, share }, mark, theme, money), [slots, visible, lines, share, mark, theme, money]);
   const inPath = useMemo(() => sumBySlot(spendingIn(inside, path), slots.map((slot) => slot.id)), [inside, path, slots]);
   const amounts = visible.map((item) => item.total);
+  const rows = series.map((item) => seriesRow(item, amounts, theme, money, levelOf(view, by, item.id), view.off));
 
   // Lo que no ha terminado, o está cortado por las fechas elegidas, no entra en la media.
   const complete = inPath.filter((_, index) => !slots[index]!.cut && (byDay ? slots[index]!.to <= model.today : slots[index]!.to < model.today));
@@ -336,7 +357,7 @@ function Evolution(props: SectionProps) {
                 />
               )
             }
-            head={[byDay ? 'Día' : 'Mes', ...visible.map((item) => item.name), 'Total']}
+            head={[byDay ? 'Día' : 'Mes', ...visible.map((item) => <>{item.name}{item.klass && <small>{item.klass}</small>}</>), 'Total']}
             rows={slots
               .map((slot, index) => {
                 const values = visible.map((item) => item.values[index]!);
@@ -354,7 +375,7 @@ function Evolution(props: SectionProps) {
             <p className="muted">Pulsa un color para ver su detalle, o la columna para verla entera.</p>
           </ChartOrTable>
           <div>
-            <Rows view={view} off={view.off} items={series.map((item) => seriesRow(item, amounts, theme, money, levelOf(view, by, item.id), view.off))} />
+            <Rows view={view} off={view.off} items={inClasses(view, by) ? listInClasses(model, view, rows, money) : rows} />
             <HiddenNote amounts={series.map((item) => ({ id: item.id, amount: item.total }))} off={view.off} money={money} />
             <EmptyNote empty={empty} />
             <AllMovements view={view} place={place} />
@@ -374,10 +395,26 @@ function Comparison(props: SectionProps) {
   const level = useLevel(props);
   const { by, path, place } = level;
   const compared = useMemo(() => comparison(period, view.cmp, model.span, model.today), [period, view.cmp, model]);
-  const rows = useMemo(() => (compared ? comparePeriods(model, flows, path, by, compared.now, compared.before) : []), [model, flows, path, by, compared]);
+  const rows = useMemo((): (Difference & { klass?: string })[] => {
+    const found = compared ? comparePeriods(model, flows, path, by, compared.now, compared.before) : [];
+    return inClasses(view, by) ? withClass(model, found, (row) => row.now) : found;
+  }, [model, flows, path, by, compared]);
   const now = sum(rows.map((row) => row.now));
   const before = sum(rows.map((row) => row.before));
   const verb = compared?.ongoing ? 'Llevas gastado' : 'Gastaste';
+  const items = rows.map((row): RowItem => ({
+    id: row.id,
+    name: row.name,
+    note: `Antes, ${money.short(row.before)}`,
+    amount: row.now,
+    color: row.now < 0 ? 'var(--good)' : 'var(--data)',
+    level: { kind: by, id: row.id },
+    value: (
+      <>
+        {money.short(row.now)} <Change amount={row.change} money={money} good={row.change <= 0} />
+      </>
+    ),
+  }));
 
   return (
     <>
@@ -413,26 +450,9 @@ function Comparison(props: SectionProps) {
           <ChartOrTable
             id="comparar"
             view={view}
-            chart={
-              <Rows
-                view={view}
-                items={rows.map((row) => ({
-                  id: row.id,
-                  name: row.name,
-                  note: `Antes, ${money.short(row.before)}`,
-                  amount: row.now,
-                  color: row.now < 0 ? 'var(--good)' : 'var(--data)',
-                  level: { kind: by, id: row.id },
-                  value: (
-                    <>
-                      {money.short(row.now)} <Change amount={row.change} money={money} good={row.change <= 0} />
-                    </>
-                  ),
-                }))}
-              />
-            }
-            head={[BY_NAMES[by], periodText(compared.other), periodText(period), 'Diferencia']}
-            rows={rows.map((row) => [<Cell level={{ kind: by, id: row.id }}>{row.name}</Cell>, money.full(row.before), money.full(row.now), money.full(row.change)])}
+            chart={<Rows view={view} items={inClasses(view, by) ? classRows(model, items, money.short) : items} />}
+            head={[BY_NAMES[by], ...classColumn(rows[0]!.klass && 'Clase'), periodText(compared.other), periodText(period), 'Diferencia']}
+            rows={rows.map((row) => [<Cell level={{ kind: by, id: row.id }}>{row.name}</Cell>, ...classColumn(row.klass), money.full(row.before), money.full(row.now), money.full(row.change)])}
           >
             <p className="muted">De lo que más gastas ahora a lo que menos. La flecha dice cuánto ha cambiado.</p>
           </ChartOrTable>

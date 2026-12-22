@@ -193,16 +193,36 @@ export interface ClassPart<T> {
 
 // Reparte por la clase del grupo de cada uno, en el orden de las letras y con «Sin clase» al final (AJU-2).
 export function byClass<T>(model: Model, items: T[], groupIdOf: (item: T) => string): ClassPart<T>[] {
+  if (!hasClasses(model)) return items.length === 0 ? [] : [{ id: NONE, name: '', items }];
   const parts = new Map<string, T[]>();
   for (const item of items) {
-    const id = model.classIds.get(groupIdOf(item)) ?? NONE;
+    const id = classIdOf(model, groupIdOf(item));
     parts.set(id, [...(parts.get(id) ?? []), item]);
   }
-  const named = [...parts.keys()].some((id) => id !== NONE);
   return [...parts]
     .sort(([a], [b]) => Number(a === NONE) - Number(b === NONE) || a.localeCompare(b, 'es'))
-    .map(([id, own]) => ({ id, name: named ? className(model, id) : '', items: own }));
+    .map(([id, own]) => ({ id, name: id === OTHER ? 'El resto' : className(model, id), items: own }));
 }
+
+const hasClasses = (model: Model): boolean => [...model.classIds.values()].some((id) => id !== NONE);
+
+// «Otros» mezcla grupos de varias clases: no es de ninguna.
+export const classIdOf = (model: Model, groupId: string): string => (groupId === OTHER ? OTHER : (model.classIds.get(groupId) ?? NONE));
+
+// Nombre de la clase de un grupo. Vacío si ningún grupo la tiene.
+export const classNameOf = (model: Model, groupId: string): string => (hasClasses(model) ? className(model, classIdOf(model, groupId)) : '');
+
+// Lo mismo, con las clases de mayor a menor y «Otros» al final (CAL-10). `all` es lo que suma cada clase, si `items` es solo una parte.
+export function byClassAmount<T extends { id: string }>(model: Model, items: T[], amountOf: (item: T) => number, all = items): ClassPart<T>[] {
+  const totals = new Map(byClass(model, all, (item) => item.id).map((part) => [part.id, sum(part.items.map(amountOf))]));
+  return byClass(model, items, (item) => item.id).sort(
+    (a, b) => Number(a.id === OTHER) - Number(b.id === OTHER) || totals.get(b.id)! - totals.get(a.id)!,
+  );
+}
+
+// Los mismos elementos en ese orden, cada uno con el nombre de su clase.
+export const withClass = <T extends { id: string }>(model: Model, items: T[], amountOf: (item: T) => number): (T & { klass: string })[] =>
+  byClassAmount(model, items, amountOf).flatMap((part) => part.items.map((item) => ({ ...item, klass: part.name })));
 
 // Las clases de los grupos que cuentan como gasto. Con menos de dos no aportan nada y no se ofrecen.
 export function classesOf(model: Model): string[] {
@@ -555,6 +575,8 @@ export const savingsRate = (income: number, spending: number): number | null => 
 export interface Stream {
   id: string;
   name: string;
+  // La clase, si es un grupo.
+  klass?: string;
   amount: number;
 }
 
@@ -567,7 +589,7 @@ export function moneyPath(model: Model, inside: Flow[]): { from: Stream[]; to: S
     .map(([id, amount]) => ({ id, name: nameOf(model, 'group', id), amount }))
     .sort((a, b) => b.amount - a.amount);
   const returned = groups.filter((group) => group.amount < 0).map((group) => ({ ...group, amount: 0 - group.amount }));
-  const to = groups.filter((group) => group.amount > 0);
+  const to: Stream[] = withClass(model, groups.filter((group) => group.amount > 0), (group) => group.amount);
   const from: Stream[] = income > 0 ? [{ id: 'income', name: 'Ingresos', amount: income }] : [];
   if (returned.length > 0) from.push({ id: 'returned', name: 'Devoluciones', amount: sum(returned.map((group) => group.amount)) });
   const left = sum(from.map((item) => item.amount)) - sum(to.map((item) => item.amount)) + Math.min(0, income);

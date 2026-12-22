@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  ROOT, asideGroups, biggestChanges, breakdown, byClass, classesOf, comparePeriods, dailySpending, editedFields, groupFlows, inPeriod,
-  moneyPath, monthFlow, monthSummary, movements, planOf, rowsBy, savingsRate, searchFlows, sortFlows, spendingIn, sum, usedShare,
+  ROOT, asideGroups, biggestChanges, breakdown, byClass, byClassAmount, classesOf, comparePeriods, dailySpending, editedFields, groupFlows,
+  inPeriod, moneyPath, monthFlow, monthSummary, movements, planOf, rowsBy, savingsRate, searchFlows, sortFlows, spendingIn, sum, usedShare,
+  withClass,
 } from '../client/calc.ts';
 import type { Model } from '../client/calc.ts';
 import { comparison, readPeriod, slotsOf, wholeMonths } from '../client/period.ts';
@@ -121,6 +122,26 @@ test('AJU-2: los grupos se reparten por clase, con «Sin clase» al final, y sin
   const plain = [{ id: 'interno', name: 'Internal', hidden: false, internal: true, deleted: false }, { id: 'casa', name: 'Casa', hidden: false, internal: false, deleted: false }];
   withPlan({ category_groups: plain, categories: [category('ingresos', 'interno', true), category('comida', 'casa')], transactions }, (model) => {
     assert.deepEqual(partsOf(model), [['', ['casa', 'none']]]);
+  });
+});
+
+test('AJU-2 y CAL-10: las clases van de mayor a menor, con sus grupos dentro también, y «Otros» al final', () => {
+  const groups = [['interno', 'Internal'], ['a1', 'A - Uno'], ['a2', 'A - Dos'], ['c1', 'C - Tres'], ['suelto', 'Cuatro']]
+    .map(([id, name]) => ({ id: id!, name: name!, hidden: false, internal: id === 'interno', deleted: false }));
+  const categories = groups.map(({ id, internal }) => category(`en-${id}`, id, internal));
+  const spend = (group: string, amount: number) => move('2026-12-02', -amount, { category_id: `en-${group}` });
+  withPlan({ category_groups: groups, categories, transactions: [spend('a1', 40), spend('a2', 50), spend('c1', 70), spend('suelto', 10)] }, (model) => {
+    const { series } = breakdown(model, model.flows, ROOT, 'group', [MONTH], 0);
+    const others = { id: 'other', name: 'Otros', color: null, values: [999], total: 999 };
+    // Uno a uno, el que más gasta es c1, pero la clase A suma más.
+    assert.deepEqual(withClass(model, [...series, others], (item) => item.total).map((item) => [item.id, item.klass]), [
+      ['a2', 'Clase A'], ['a1', 'Clase A'], ['c1', 'Clase C'], ['suelto', 'Sin clase'], ['other', 'El resto'],
+    ]);
+    assert.deepEqual(moneyPath(model, model.flows).to.map((item) => item.id), ['a2', 'a1', 'c1', 'suelto']);
+    // Con solo una parte de las filas, el orden lo decide lo que suma cada clase entera.
+    const [top] = series;
+    assert.equal(top!.id, 'c1');
+    assert.deepEqual(byClassAmount(model, [top!, series[1]!], (item) => item.total, series).map((part) => part.id), ['A', 'C']);
   });
 });
 

@@ -3,12 +3,12 @@
 import { useEffect, useMemo, useState } from 'react';
 
 import type { Settings } from '../../server/settings.ts';
-import { averageChange, followedCategories, planCategories, progressOf, sum, toggle } from '../calc.ts';
+import { averageChange, byClass, followedCategories, planCategories, progressOf, sum, toggle } from '../calc.ts';
 import type { Model, Step } from '../calc.ts';
 import type { Level } from '../detail.ts';
 import { longMonth, monthName, plural, shortMonth } from '../format.ts';
 import type { Money } from '../format.ts';
-import { Check, Menu, Title, isSame } from '../parts.tsx';
+import { Check, Menu, MenuPart, Title, isSame } from '../parts.tsx';
 import type { SectionProps } from '../parts.tsx';
 import { addMonths, monthsIn, wholeMonths } from '../period.ts';
 import { Segmented } from '../pieces.tsx';
@@ -88,11 +88,15 @@ export function Progreso(props: SectionProps & { onSave: (settings: Settings) =>
           />
           <Menu title="Elegir categorías">
             <p className="muted menu-note">Se guardan para todos tus dispositivos. Sin marcar ninguna, salen las cuatro con más disponible.</p>
-            {choices.map((item, index) => (
-              <div key={item.categoryId}>
-                {item.groupId !== choices[index - 1]?.groupId && <b className="menu-heading">{item.groupName}</b>}
-                <Check checked={followed.includes(item.categoryId)} onChange={() => choose(item.categoryId)}>{item.categoryName}</Check>
-              </div>
+            {byClass(model, choices, (item) => item.groupId).map((part) => (
+              <MenuPart key={part.id} name={part.name}>
+                {part.items.map((item, index) => (
+                  <div key={item.categoryId}>
+                    {item.groupId !== part.items[index - 1]?.groupId && <b className="menu-heading group">{item.groupName}</b>}
+                    <Check checked={followed.includes(item.categoryId)} onChange={() => choose(item.categoryId)}>{item.categoryName}</Check>
+                  </div>
+                ))}
+              </MenuPart>
             ))}
           </Menu>
         </div>
