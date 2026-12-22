@@ -73,11 +73,13 @@ No uses un token personal (Personal Access Token): da acceso completo, y la app 
 - La primera vez descarga el plan completo. Después pide a YNAB solo los cambios.
 - Lo hace al arrancar, cada hora, al abrir la página si han pasado más de 15 minutos y con el botón **Actualizar**, con un mínimo de 30 segundos entre veces.
 - Los gráficos y filtros usan la copia local, sin llamar a YNAB.
+- La copia se puede borrar: se vuelve a descargar. `ajustes.sqlite` no, porque solo está ahí.
 - Si YNAB no responde, se siguen viendo los últimos datos guardados.
 
 ## Seguridad y privacidad
 
 - **Solo lectura:** pide a YNAB un permiso `read-only` y lo descarta si YNAB no lo confirma. A los datos solo accede con peticiones GET. El único POST obtiene y renueva ese permiso.
+- **Ajustes propios:** lo único que se puede guardar desde la página son los ajustes de la app (qué va aparte del gasto y el nombre de cada clase). Van en `data/ajustes.sqlite` y no llegan a YNAB. Como no hay contraseña, puede cambiarlos cualquiera que abra la página.
 - **Sin contraseña:** quien pueda abrir la página ve todas tus finanzas. No la publiques en internet y limita el acceso con el firewall.
 - **Sin cifrar:** los datos se guardan sin cifrar en la carpeta `data` del servidor y viajan por HTTP dentro de tu red.
 - **Sin terceros:** el servidor solo se conecta con YNAB, y la página solo con tu servidor.
