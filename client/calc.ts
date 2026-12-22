@@ -54,6 +54,8 @@ export interface Model {
   categories: Category[];
   // Con los que no tienen movimientos: lo que ofrece el filtro.
   filterable: { groups: Group[]; categories: Category[] };
+  // La clase de cada grupo, también de los que no tienen gasto.
+  classIds: Map<string, string>;
   payees: Map<string, string>;
   flows: Flow[];
   settings: Settings;
@@ -148,6 +150,7 @@ export function openDataset(data: Dataset, settings: Settings = NO_SETTINGS): Mo
     ...listOf(sorted.filter((category) => spent.has(category.id))),
     // La categoría de los ingresos no se filtra.
     filterable: listOf(sorted.filter((category) => spent.has(category.id) || !earned.has(category.id))),
+    classIds: new Map(named.map((group) => [group.id, group.classId])),
     payees: new Map(data.payees.map((payee) => [payee.id, payee.name])),
     flows,
     settings,
@@ -180,6 +183,26 @@ export function withShortNames(groups: { id: string; name: string }[]): Group[] 
 
 export const className = (model: Model, id: string): string =>
   id === NONE ? 'Sin clase' : (model.settings.classNames[id] ?? `Clase ${id}`);
+
+export interface ClassPart<T> {
+  id: string;
+  // Vacío si ningún grupo tiene clase: entonces es una sola parte y no lleva título.
+  name: string;
+  items: T[];
+}
+
+// Reparte por la clase del grupo de cada uno, en el orden de las letras y con «Sin clase» al final (AJU-2).
+export function byClass<T>(model: Model, items: T[], groupIdOf: (item: T) => string): ClassPart<T>[] {
+  const parts = new Map<string, T[]>();
+  for (const item of items) {
+    const id = model.classIds.get(groupIdOf(item)) ?? NONE;
+    parts.set(id, [...(parts.get(id) ?? []), item]);
+  }
+  const named = [...parts.keys()].some((id) => id !== NONE);
+  return [...parts]
+    .sort(([a], [b]) => Number(a === NONE) - Number(b === NONE) || a.localeCompare(b, 'es'))
+    .map(([id, own]) => ({ id, name: named ? className(model, id) : '', items: own }));
+}
 
 // Las clases de los grupos que cuentan como gasto. Con menos de dos no aportan nada y no se ofrecen.
 export function classesOf(model: Model): string[] {

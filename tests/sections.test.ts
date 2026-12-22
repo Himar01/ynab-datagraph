@@ -4,13 +4,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  ROOT, asideGroups, biggestChanges, breakdown, classesOf, comparePeriods, dailySpending, editedFields, groupFlows, inPeriod,
+  ROOT, asideGroups, biggestChanges, breakdown, byClass, classesOf, comparePeriods, dailySpending, editedFields, groupFlows, inPeriod,
   moneyPath, monthFlow, monthSummary, movements, planOf, rowsBy, savingsRate, searchFlows, sortFlows, spendingIn, sum, usedShare,
 } from '../client/calc.ts';
 import type { Model } from '../client/calc.ts';
 import { comparison, readPeriod, slotsOf, wholeMonths } from '../client/period.ts';
 import { buildDemoPlan } from '../server/demo.ts';
-import { MONTH, TODAY, move, withPlan } from './helpers-plan.ts';
+import { MONTH, TODAY, category, move, withPlan } from './helpers-plan.ts';
 
 const comida = { category_id: 'comida' };
 const luz = { category_id: 'luz' };
@@ -109,6 +109,19 @@ test('AJU-2: las clases salen de la letra del grupo y pueden tener nombre', () =
     assert.equal(sum(spendingIn(model.flows, { ...ROOT, klass: 'C' }).map((item) => item.amount)), 200);
   }, { aside: [], classNames: { A: 'Necesario' }, follow: [] });
   withPlan({ transactions }, (model) => assert.deepEqual(classesOf(model), []), ASIDE);
+});
+
+test('AJU-2: los grupos se reparten por clase, con «Sin clase» al final, y sin título si no hay ninguna', () => {
+  const transactions = [move('2026-12-02', -300, comida), move('2026-12-03', -1)];
+  const partsOf = (model: Model) =>
+    byClass(model, model.filterable.groups, (group) => group.id).map((part) => [part.name, part.items.map((group) => group.id)]);
+  withPlan({ transactions }, (model) => {
+    assert.deepEqual(partsOf(model), [['Necesario', ['casa']], ['Clase C', ['futuro']], ['Sin clase', ['none']]]);
+  }, ASIDE);
+  const plain = [{ id: 'interno', name: 'Internal', hidden: false, internal: true, deleted: false }, { id: 'casa', name: 'Casa', hidden: false, internal: false, deleted: false }];
+  withPlan({ category_groups: plain, categories: [category('ingresos', 'interno', true), category('comida', 'casa')], transactions }, (model) => {
+    assert.deepEqual(partsOf(model), [['', ['casa', 'none']]]);
+  });
 });
 
 test('FLU-3: los dos lados del recorrido suman lo mismo, también con devoluciones o sin ingresos', () => {

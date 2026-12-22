@@ -3,8 +3,8 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 
-import { className, isGroupExcluded, nameOf, shareOf, sum, toggle, toggleCategory, toggleGroup } from './calc.ts';
-import type { By, Flow, Line, Model, Path } from './calc.ts';
+import { byClass, className, isGroupExcluded, nameOf, shareOf, sum, toggle, toggleCategory, toggleGroup } from './calc.ts';
+import type { By, Flow, Group, Line, Model, Path } from './calc.ts';
 import { DateFilter } from './DatePicker.tsx';
 import { readLevels } from './detail.ts';
 import type { Level } from './detail.ts';
@@ -97,7 +97,7 @@ export function FilterBar({ context, datesOnly = false }: { context: Context; da
                 </Check>
               ))}
           </Menu>
-          <CategoryMenu {...model.filterable} excluded={view.xc} />
+          <CategoryMenu model={model} excluded={view.xc} />
           <ActiveFilters context={context} />
         </>
       )}
@@ -105,46 +105,58 @@ export function FilterBar({ context, datesOnly = false }: { context: Context; da
   );
 }
 
-function CategoryMenu({ groups, categories, excluded }: Model['filterable'] & { excluded: string[] }) {
+function CategoryMenu({ model, excluded }: { model: Model; excluded: string[] }) {
   const [open, setOpen] = useState<string[]>([]);
+  const { groups, categories } = model.filterable;
+  const rowOf = (group: Group) => {
+    const own = categories.filter((category) => category.groupId === group.id);
+    const out = isGroupExcluded(excluded, group.id, categories);
+    const isOut = (id: string) => out || excluded.includes(id);
+    const expanded = open.includes(group.id);
+    return (
+      <div key={group.id}>
+        <div className="menu-row">
+          <Check
+            checked={!out}
+            partial={!out && own.some((category) => isOut(category.id))}
+            onChange={() => go({ xc: toggleGroup(excluded, group.id, categories) })}
+          >
+            <b title={group.name}>{group.short}</b>
+          </Check>
+          {own.some((category) => category.id !== group.id) && (
+            <button type="button" aria-label={`Categorías de ${group.short}`} aria-expanded={expanded} onClick={() => setOpen(toggle(open, group.id))}>
+              <Arrow turned={expanded} />
+            </button>
+          )}
+        </div>
+        {expanded && (
+          <div className="menu-inner">
+            {own.map((category) => (
+              <Check key={category.id} checked={!isOut(category.id)} onChange={() => go({ xc: toggleCategory(excluded, category, categories) })}>
+                {category.name}
+              </Check>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  };
   return (
     <Menu title="Categorías">
-      {groups.map((group) => {
-        const own = categories.filter((category) => category.groupId === group.id);
-        const out = isGroupExcluded(excluded, group.id, categories);
-        const isOut = (id: string) => out || excluded.includes(id);
-        const expanded = open.includes(group.id);
-        return (
-          <div key={group.id}>
-            <div className="menu-row">
-              <Check
-                checked={!out}
-                partial={!out && own.some((category) => isOut(category.id))}
-                onChange={() => go({ xc: toggleGroup(excluded, group.id, categories) })}
-              >
-                <b title={group.name}>{group.short}</b>
-              </Check>
-              {own.some((category) => category.id !== group.id) && (
-                <button type="button" aria-label={`Categorías de ${group.short}`} aria-expanded={expanded} onClick={() => setOpen(toggle(open, group.id))}>
-                  <Arrow turned={expanded} />
-                </button>
-              )}
-            </div>
-            {expanded && (
-              <div className="menu-inner">
-                {own.map((category) => (
-                  <Check key={category.id} checked={!isOut(category.id)} onChange={() => go({ xc: toggleCategory(excluded, category, categories) })}>
-                    {category.name}
-                  </Check>
-                ))}
-              </div>
-            )}
-          </div>
-        );
-      })}
+      {byClass(model, groups, (group) => group.id).map((part) => (
+        <MenuPart key={part.id} name={part.name}>{part.items.map(rowOf)}</MenuPart>
+      ))}
     </Menu>
   );
 }
+
+// Un apartado de un menú con el nombre de su clase, si la hay.
+export const MenuPart = ({ name, children }: { name: string; children: ReactNode }) => (
+  <div role="group" aria-label={name || undefined}>
+    {name && <b className="menu-heading" aria-hidden="true">{name}</b>}
+    {children}
+  </div>
+);
 
 const MAX_CHIPS = 3;
 
