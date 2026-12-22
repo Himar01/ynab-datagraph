@@ -1,7 +1,7 @@
 // Lo que enseña el panel lateral (INT-18 a INT-20): qué movimientos tiene cada nivel, su importe y lo que hay dentro.
 // No depende del navegador: se prueba con Node.
 
-import { NONE, idOf, lastComparableDay, nameOf, previousMonths, ranking, spendingIn, sum } from './calc.ts';
+import { NONE, idOf, lastComparableDay, nameOf, orderOf, previousMonths, spendingIn, sum } from './calc.ts';
 import type { By, Flow, Model, Path } from './calc.ts';
 import { comparison, daysIn, isWhole, monthOf, monthsIn } from './period.ts';
 import type { Period } from './period.ts';
@@ -52,14 +52,15 @@ export const pathTo = (model: Model, base: Path, levels: Level[]): Path =>
     return kind === 'payee' ? { ...path, payee: id } : path;
   }, base);
 
-export function flowsOf(model: Model, flows: Flow[], base: Path, levels: Level[]): Flow[] {
+// `seen` son los movimientos que se ven en la página: de ellos depende qué hay en «Otros».
+export function flowsOf(model: Model, flows: Flow[], base: Path, levels: Level[], seen = flows): Flow[] {
   const income = levels.findLast(({ kind }) => kind === 'in' || kind === 'payer');
   if (income) return flows.filter((flow) => flow.isIncome && (income.kind === 'in' || flow.payeeId === income.id));
   const list = spendingIn(flows, pathTo(model, base, levels));
   const others = levels.find(({ kind }) => kind === 'other');
   if (!others) return list;
   const { by, skip } = readOthers(others.id);
-  const ids = new Set(ranking(model, base, by).slice(skip));
+  const ids = new Set(orderOf(model, seen, base, by).ids.slice(skip));
   return list.filter((flow) => ids.has(idOf(flow, by)));
 }
 

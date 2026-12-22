@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactNode, RefObject } from 'react';
 
 import { getRegister } from './api.ts';
-import { OTHER, ROOT, inPeriod, nameOf, netWorth, progressOf, ranking, shareOf, spendingIn, sum, sumBySlot, toggle, totals } from './calc.ts';
+import { OTHER, ROOT, inPeriod, nameOf, netWorth, orderOf, paletteOf, progressOf, shareOf, spendingIn, sum, sumBySlot, toggle, totals } from './calc.ts';
 import type { By, Flow, Line, Model, Path } from './calc.ts';
 import { flowsOf, groupOf, innerKind, meanOf, pathTo, piecesOf, readLevels, readOthers, usualOf, yearOf } from './detail.ts';
 import type { Level, LevelKind, Usual } from './detail.ts';
@@ -150,18 +150,22 @@ interface DetailProps extends PanelProps {
   scope: Period;
   base: Path;
   color: string;
+  // Movimientos que se ven en la página.
+  seen: Flow[];
 }
 
 function Detail(props: PanelProps) {
-  const { model, view, period, month } = props;
+  const { model, view, period, month, flows, inside } = props;
   const theme = useTheme();
+  // El Resumen es de un solo mes.
+  const seen = useMemo(() => (view.s === '' ? inPeriod(flows, wholeMonths(month)) : inside), [view.s, flows, month, inside]);
   const levels = useMemo(() => readLevels(view.det), [view.det]);
   const { kind } = levels.at(-1)!;
   const chosen = useMemo(() => readPeriod(view.dr), [view.dr]);
   const scope = chosen ?? (kind === 'plan' ? wholeMonths(month) : period);
   const base = useMemo(() => (view.s === 'gastos' ? { klass: view.l, group: view.g, category: view.c, payee: '' } : ROOT), [view.s, view.l, view.g, view.c]);
-  const color = useMemo(() => colorFor(theme, model, view, base, levels), [theme, model, view, base, levels]);
-  const inner = { ...props, levels, scope, base, color };
+  const color = useMemo(() => colorFor(theme, model, view, base, levels, seen), [theme, model, view, base, levels, seen]);
+  const inner = { ...props, levels, scope, base, color, seen };
   const Body = kind === 'plan' ? PlanDetail : kind === 'worth' ? WorthDetail : kind === 'account' ? AccountDetail : FlowDetail;
   return (
     <>
@@ -207,11 +211,11 @@ function nameFor(model: Model, levels: Level[], scope: Period): string {
 }
 
 // El mismo color que en el gráfico. Lo que hay dentro conserva el de lo pulsado.
-function colorFor(theme: Theme, model: Model, view: View, base: Path, levels: Level[]): string {
+function colorFor(theme: Theme, model: Model, view: View, base: Path, levels: Level[], seen: Flow[]): string {
   const { kind, id } = levels.find((level) => level.kind !== 'net') ?? levels[0]!;
   if (isBy(kind)) {
-    const place = ranking(model, base, kind).indexOf(id) - view.o * itemsPerPage(view);
-    return colorOf(theme, place >= 0 && place < theme.series.length ? place : null);
+    const first = view.o * itemsPerPage(view);
+    return colorOf(theme, paletteOf(model, base, kind, orderOf(model, seen, base, kind).ids.slice(first)).get(id) ?? null);
   }
   if (kind === 'other') return theme.other;
   if (kind === 'net') return theme.text;
@@ -283,13 +287,13 @@ function Year({ months, values, note, mean = null, ...props }: DetailProps & { m
 }
 
 function FlowDetail(props: DetailProps) {
-  const { model, view, money, flows, levels, scope, base, color } = props;
+  const { model, view, money, flows, levels, scope, base, color, seen } = props;
   const { kind } = levels.at(-1)!;
   const all = useMemo(() => {
-    if (kind !== 'net') return flowsOf(model, flows, base, levels);
+    if (kind !== 'net') return flowsOf(model, flows, base, levels, seen);
     const spent = spendingIn(flows, ROOT).map((flow): Flow => ({ ...flow, amount: 0 - flow.amount }));
     return [...flows.filter((flow) => flow.isIncome), ...spent];
-  }, [model, flows, base, levels]);
+  }, [model, flows, base, levels, seen]);
   const list = useMemo(() => inPeriod(all, scope).sort((a, b) => b.amount - a.amount), [all, scope]);
   const total = sum(list.map((flow) => flow.amount));
   const usual = useMemo(() => usualOf(model, all, scope), [model, all, scope]);
@@ -354,7 +358,7 @@ const Spent = ({ amount, income = false, money }: { amount: number; income?: boo
   !income && amount < 0 ? <span className="good">+{money.full(0 - amount)}</span> : <>{money.full(amount)}</>;
 
 // Qué parte es de lo que tiene alrededor: el mismo porcentaje que se ve en la fila pulsada.
-function Share({ model, view, flows, levels, base, scope, total }: DetailProps & { total: number }) {
+function Share({ model, view, flows, levels, base, scope, seen, total }: DetailProps & { total: number }) {
   const { kind, id } = levels.at(-1)!;
   if (kind !== 'other' && kind !== 'payer' && !isBy(kind)) return null;
   const outer = levels.slice(0, -1).filter((level) => level.kind !== 'net');
@@ -362,8 +366,12 @@ function Share({ model, view, flows, levels, base, scope, total }: DetailProps &
   const path = pathTo(model, base, outer);
   // Lo que va aparte no es parte del gasto.
   if (kind === 'group' && model.settings.aside.includes(id)) return null;
-  const around = outer.length > 0 ? flowsOf(model, flows, base, outer) : spendingIn(flows, base);
-  const share = shareOf(total, piecesOf(model, inPeriod(around, scope), by).map((piece) => piece.amount));
+  const around = outer.length > 0 ? flowsOf(model, flows, base, outer, seen) : spendingIn(flows, base);
+  // En la página «Otros» es una sola parte, con sus devoluciones ya restadas.
+  const others = new Set(outer.length === 0 ? orderOf(model, seen, base, by).ids.slice((view.o + 1) * itemsPerPage(view)) : []);
+  const pieces = piecesOf(model, inPeriod(around, scope), by);
+  const amountsOf = (inOthers: boolean): number[] => pieces.filter((piece) => others.has(piece.id) === inOthers).map((piece) => piece.amount);
+  const share = shareOf(total, [...amountsOf(false), sum(amountsOf(true))]);
   if (share === null) return null;
   const { place } = levelIn({ model, view });
   const last = outer.at(-1);

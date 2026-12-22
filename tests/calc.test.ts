@@ -109,7 +109,7 @@ test('RES-2: un mes pasado se muestra entero y solo se compara con los anteriore
   });
 });
 
-test('INT-10: lo que no cabe va a «Otros», que se puede abrir y conserva los colores al filtrar', () => {
+test('INT-10: lo que no cabe va a «Otros», que se puede abrir. Al filtrar, un color libre pasa al siguiente y los demás no cambian', () => {
   const categories = Array.from({ length: 10 }, (_, n) => category(`c${n}`, 'casa'));
   const transactions = categories.map((item, n) => move('2026-12-02', -(100 - n), { category_id: item.id }));
   withPlan({ categories, transactions }, (model) => {
@@ -122,10 +122,29 @@ test('INT-10: lo que no cabe va a «Otros», que se puede abrir y conserva los c
     const filtered = applyFilters(model.flows, { accounts: [], categories: ['c0', 'c8'] });
     const after = seriesOf(model, 'category', ROOT, 0, filtered);
     assert.deepEqual(after.map((item) => [item.id, item.color]), [
-      ['c1', 1], ['c2', 2], ['c3', 3], ['c4', 4], ['c5', 5], ['c6', 6], [OTHER, null],
+      ['c1', 1], ['c2', 2], ['c3', 3], ['c4', 4], ['c5', 5], ['c6', 6], ['c7', 0], [OTHER, null],
     ]);
-    assert.equal(after.at(-1)!.total, 93 + 91);
+    assert.equal(after.at(-1)!.total, 91);
     assert.equal(breakdown(model, filtered, ROOT, 'category', model.months, 0).empty, 2);
+  });
+});
+
+test('INT-10: «Otros» es solo lo que queda tras los siete mayores de las fechas elegidas', () => {
+  const categories = Array.from({ length: 10 }, (_, n) => category(`c${n}`, 'casa'));
+  // En diciembre gastan sobre todo los que menos pesan en el histórico, y a c2 le devuelven dinero.
+  const transactions = [
+    ...categories.map((item, n) => move('2026-11-02', -(1000 - n * 50), { category_id: item.id })),
+    ...categories.map((item, n) => move('2026-12-02', n === 2 ? 30 : -(n + 1), { category_id: item.id })),
+  ];
+  withPlan({ categories, transactions }, (model) => {
+    const { series } = breakdown(model, model.flows, ROOT, 'category', [MONTH], 0);
+    assert.deepEqual(series.map((item) => [item.id, item.color, item.total]), [
+      ['c9', 2, 10], ['c8', 1, 9], ['c7', 0, 8], ['c6', 6, 7], ['c5', 5, 6], ['c4', 4, 5], ['c3', 3, 4],
+      // Va por su cuenta: dentro de «Otros» lo dejaría en negativo.
+      ['c2', null, -30],
+      [OTHER, null, 2 + 1],
+    ]);
+    assert.deepEqual(breakdown(model, model.flows, ROOT, 'category', [MONTH], 1).series.map((item) => item.id), ['c1', 'c0']);
   });
 });
 

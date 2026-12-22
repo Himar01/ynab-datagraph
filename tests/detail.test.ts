@@ -64,6 +64,9 @@ test('INT-18: «Otros» en el panel suma lo mismo que en el gráfico', () => {
     assert.equal(total(list), series.at(-1)!.total);
     assert.equal(total(list), 60);
     assert.deepEqual(piecesOf(model, list, 'category').map((piece) => piece.amount), [30, 20, 10]);
+    // Lo que hay en «Otros» lo deciden los movimientos de la página, aunque el panel mire otras fechas.
+    const seen = model.flows.filter((flow) => flow.categoryId !== 'cosa9');
+    assert.equal(total(flowsOf(model, model.flows, ROOT, [{ kind: 'other', id: othersId('category', 7) }], seen)), 20 + 10);
   });
 });
 

@@ -257,11 +257,37 @@ export const spendingIn = (flows: Flow[], path: Path): Flow[] =>
 export const idOf = (flow: Flow, by: By): string =>
   by === 'class' ? flow.classId : by === 'group' ? flow.groupId : by === 'category' ? flow.categoryId : flow.payeeId;
 
-// Todo lo que hay en un nivel, de mayor a menor. Sale del histórico sin filtrar: así cada elemento conserva su color (INT-10).
-export function ranking(model: Model, path: Path, by: By): string[] {
-  const totals = new Map<string, number>();
-  for (const flow of spendingIn(model.flows, path)) totals.set(idOf(flow, by), (totals.get(idOf(flow, by)) ?? 0) + flow.amount);
-  return [...totals].sort(([a, amountA], [b, amountB]) => amountB - amountA || a.localeCompare(b)).map(([id]) => id);
+function amountsBy(flows: Flow[], by: By): Map<string, number> {
+  const amounts = new Map<string, number>();
+  for (const flow of flows) amounts.set(idOf(flow, by), (amounts.get(idOf(flow, by)) ?? 0) + flow.amount);
+  return amounts;
+}
+
+const largestFirst = (amounts: Map<string, number>): string[] =>
+  [...amounts].sort(([a, amountA], [b, amountB]) => amountB - amountA || a.localeCompare(b)).map(([id]) => id);
+
+// Todo lo que hay en un nivel, de mayor a menor en el histórico sin filtrar.
+const ranking = (model: Model, path: Path, by: By): string[] => largestFirst(amountsBy(spendingIn(model.flows, path), by));
+
+// Lo que hay en un nivel, de mayor a menor en `seen`, que son los movimientos que se están viendo.
+// `apart` son los mayores de siempre que ahora tienen más entradas que gasto: dentro de «Otros» lo dejarían corto.
+export function orderOf(model: Model, seen: Flow[], path: Path, by: By): { ids: string[]; apart: string[] } {
+  const amounts = amountsBy(spendingIn(seen, path), by);
+  const usual = ranking(model, path, by).slice(0, PALETTE_SIZE);
+  const isApart = (id: string): boolean => amounts.get(id)! < 0 && usual.includes(id);
+  const ids = largestFirst(amounts);
+  return { ids: ids.filter((id) => !isApart(id)), apart: ids.filter(isApart) };
+}
+
+// Color de los primeros de `ids`. Los siete mayores de siempre conservan el suyo, y los que queden libres pasan a los demás (INT-10).
+export function paletteOf(model: Model, path: Path, by: By, ids: string[]): Map<string, number> {
+  const usual = ranking(model, path, by);
+  const shown = usual.filter((id) => ids.slice(0, PALETTE_SIZE).includes(id));
+  const own = shown.filter((id) => usual.indexOf(id) < PALETTE_SIZE);
+  const colors = new Map(own.map((id) => [id, usual.indexOf(id)]));
+  const free = Array.from({ length: PALETTE_SIZE }, (_, color) => color).filter((color) => ![...colors.values()].includes(color));
+  for (const id of shown) if (!colors.has(id)) colors.set(id, free.shift()!);
+  return colors;
 }
 
 export interface Breakdown {
@@ -275,33 +301,30 @@ export interface Breakdown {
 export function breakdown(
   model: Model, flows: Flow[], path: Path, by: By, slots: string[], page: number, size = PALETTE_SIZE,
 ): Breakdown {
-  const ranked = ranking(model, path, by).slice(page * size);
-  const main = ranked.slice(0, size);
-  const others = new Set(ranked.slice(size));
-
   const find = finder(slots);
+  const seen = spendingIn(flows, path).filter((flow) => find(flow) !== undefined);
+  const { ids, apart } = orderOf(model, seen, path, by);
+  const main = ids.slice(page * size, (page + 1) * size);
+  const others = new Set(ids.slice((page + 1) * size));
+  const colors = paletteOf(model, path, by, main);
+
   const values = new Map<string, number[]>();
-  const seen = new Set<string>();
-  for (const flow of spendingIn(flows, path)) {
-    const index = find(flow);
+  for (const flow of seen) {
     const own = idOf(flow, by);
     const id = others.has(own) ? OTHER : own;
-    if (index === undefined || (id !== OTHER && !main.includes(id))) continue;
-    seen.add(own);
     const row = values.get(id) ?? slots.map(() => 0);
-    row[index]! += flow.amount;
+    row[find(flow)!]! += flow.amount;
     values.set(id, row);
   }
 
-  const series = [...main, OTHER].flatMap((id, index): Series[] => {
+  const series = [...main, ...(page === 0 ? apart : []), OTHER].flatMap((id): Series[] => {
     const row = values.get(id);
-    if (row === undefined) return [];
-    const other = id === OTHER;
-    const color = other || index >= PALETTE_SIZE ? null : index;
-    return [{ id, name: other ? 'Otros' : nameOf(model, by, id), color, values: row, total: sum(row) }];
+    return row === undefined
+      ? []
+      : [{ id, name: id === OTHER ? 'Otros' : nameOf(model, by, id), color: colors.get(id) ?? null, values: row, total: sum(row) }];
   });
   series.sort((a, b) => Number(a.id === OTHER) - Number(b.id === OTHER) || b.total - a.total);
-  return { series, empty: ranked.filter((id) => !seen.has(id)).length };
+  return { series, empty: page === 0 ? ranking(model, path, by).length - ids.length - apart.length : 0 };
 }
 
 export function nameOf(model: Model, by: By, id: string): string {
