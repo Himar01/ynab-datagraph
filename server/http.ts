@@ -7,6 +7,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { loadDataset } from './dataset.ts';
 import { VisibleError } from './errors.ts';
 import { overview } from './queries.ts';
+import type { SettingsStore } from './settings.ts';
 import type { SyncService } from './sync.ts';
 import type { YnabAuth } from './ynab/oauth.ts';
 
@@ -14,6 +15,7 @@ export interface AppParts {
   reader: DatabaseSync;
   sync: SyncService;
   auth: YnabAuth | null;
+  settings: SettingsStore;
   allowedHosts: string[];
   webDir: string;
   version: string | null;
@@ -68,18 +70,28 @@ async function handle(
   request: IncomingMessage,
   response: ServerResponse,
 ): Promise<void> {
-  // La app no tiene ninguna función que reciba datos para guardar.
-  if (request.method !== 'GET') {
+  const url = new URL(request.url ?? '/', 'http://app.invalid');
+  // Lo único que se puede guardar son los ajustes propios de la app. No llegan a YNAB.
+  const saving = request.method === 'PUT' && url.pathname === '/api/settings';
+  if (request.method !== 'GET' && !saving) {
     response.setHeader('Allow', 'GET');
     return sendText(response, 405, 'Esta app solo permite consultar.');
   }
 
-  const url = new URL(request.url ?? '/', 'http://app.invalid');
   if (url.pathname === '/healthz') return sendText(response, 200, 'ok');
 
   const host = (request.headers.host ?? '').toLowerCase();
   if (parts.allowedHosts.length > 0 && !parts.allowedHosts.includes(host)) {
     return sendText(response, 421, 'Dirección no permitida. Revisa ALLOWED_HOSTS.');
+  }
+
+  if (saving) {
+    // Otra página abierta en el mismo navegador no puede cambiar los ajustes.
+    const origin = request.headers.origin;
+    if (request.headers['content-type'] !== 'application/json' || origin?.toLowerCase().replace(/^https?:\/\//, '') !== host) {
+      return sendText(response, 403, 'Los ajustes solo se cambian desde la propia app.');
+    }
+    return sendJson(response, parts.settings.save(await readJson(request)));
   }
 
   switch (url.pathname) {
@@ -94,7 +106,7 @@ async function handle(
       });
 
     case '/api/data':
-      return sendJson(response, loadDataset(parts.reader, localDate()));
+      return sendJson(response, { ...loadDataset(parts.reader, localDate()), settings: parts.settings.read() });
 
     // Lee los cambios de YNAB y actualiza la copia local. No envía nada a YNAB.
     case '/api/sync':
@@ -121,6 +133,22 @@ async function handle(
       response.writeHead(200, { 'Content-Type': file.type });
       response.end(file.content);
     }
+  }
+}
+
+const MAX_BODY = 20_000;
+
+async function readJson(request: IncomingMessage): Promise<unknown> {
+  let text = '';
+  request.setEncoding('utf8');
+  for await (const chunk of request) {
+    text += chunk;
+    if (text.length > MAX_BODY) throw new VisibleError('Los ajustes son demasiado grandes.');
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new VisibleError('Los ajustes no tienen el formato esperado.');
   }
 }
 

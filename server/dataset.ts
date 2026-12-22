@@ -10,6 +10,8 @@
 
 import type { DatabaseSync } from 'node:sqlite';
 
+import { addDays, occurrences } from './schedule.ts';
+
 // Identifica lo que no tiene categoría o beneficiario.
 export const NONE = 'none';
 
@@ -28,6 +30,20 @@ export type PackedFlow = [
   date: string, isIncome: 0 | 1, amount: number, memo: string | null, account: number, category: number, payee: number,
 ];
 
+// Lo que dice YNAB de una categoría en un mes: posición, asignado, movimiento (el gasto es negativo) y disponible.
+export type PackedPlan = [month: string, category: number, budgeted: number, activity: number, balance: number];
+
+export interface Upcoming {
+  date: string;
+  payee: string;
+  category: string;
+  accountId: string;
+  // Negativo si se paga.
+  amount: number;
+}
+
+export const UPCOMING_DAYS = 30;
+
 export interface Dataset {
   today: string;
   accounts: AccountData[];
@@ -35,6 +51,10 @@ export interface Dataset {
   categories: { id: string; name: string; groupId: string }[];
   payees: { id: string; name: string }[];
   flows: PackedFlow[];
+  plan: PackedPlan[];
+  upcoming: Upcoming[];
+  // Edad del dinero en días, en los meses en que YNAB la da.
+  ageOfMoney: Record<string, number>;
 }
 
 const FLOWS_SQL = `
@@ -81,6 +101,32 @@ const CHANGES_SQL = `
   GROUP BY t.account_id, month
   ORDER BY month`;
 
+// Las categorías internas y las de pago de tarjeta no son del plan de gasto.
+const PLAN_SQL = `
+  SELECT substr(m.month, 1, 7) AS month, m.budgeted, m.activity, m.balance,
+         c.id AS category_id, c.name AS category_name, g.id AS group_id, g.name AS group_name
+  FROM month_categories m
+  JOIN categories c ON c.id = m.category_id AND c.deleted = 0 AND c.internal = 0
+  JOIN category_groups g ON g.id = c.category_group_id AND g.internal = 0 AND g.name <> 'Credit Card Payments'
+  WHERE m.deleted = 0 AND substr(m.month, 1, 7) <= ?
+    AND (m.budgeted <> 0 OR m.activity <> 0 OR m.balance <> 0)
+  ORDER BY m.month`;
+
+// Mover dinero entre cuentas del presupuesto no es un pago.
+const SCHEDULED_SQL = `
+  SELECT s.date_first, s.date_next, s.frequency, s.amount, s.account_id,
+         p.name AS payee_name, c.name AS category_name, c.internal AS category_internal
+  FROM scheduled_transactions s
+  JOIN accounts a ON a.id = s.account_id AND a.on_budget = 1 AND a.closed = 0 AND a.deleted = 0
+  LEFT JOIN accounts target ON target.id = s.transfer_account_id
+  LEFT JOIN payees p ON p.id = s.payee_id
+  LEFT JOIN categories c ON c.id = s.category_id
+  WHERE s.deleted = 0 AND s.date_next <= ? AND (s.transfer_account_id IS NULL OR target.on_budget = 0)`;
+
+const AGE_SQL = `
+  SELECT substr(month, 1, 7) AS month, age_of_money FROM months
+  WHERE deleted = 0 AND age_of_money IS NOT NULL AND substr(month, 1, 7) <= ?`;
+
 type Row = Record<string, string | number | null>;
 
 export function loadDataset(db: DatabaseSync, today: string): Dataset {
@@ -123,6 +169,31 @@ export function loadDataset(db: DatabaseSync, today: string): Dataset {
     ];
   });
 
+  const thisMonth = today.slice(0, 7);
+  const plan = (db.prepare(PLAN_SQL).all(thisMonth) as Row[]).map((row): PackedPlan => {
+    const groupId = String(row.group_id);
+    groups.of({ id: groupId, name: String(row.group_name) });
+    const category = categories.of({ id: String(row.category_id), name: String(row.category_name), groupId });
+    return [String(row.month), category, Number(row.budgeted), Number(row.activity), Number(row.balance)];
+  });
+
+  const until = addDays(today, UPCOMING_DAYS);
+  const upcoming = (db.prepare(SCHEDULED_SQL).all(until) as Row[])
+    .flatMap((row) =>
+      occurrences(String(row.date_first), String(row.date_next), String(row.frequency), today, until).map(
+        (date): Upcoming => ({
+          date,
+          payee: String(row.payee_name ?? 'Sin beneficiario'),
+          category: row.category_name === null || row.category_internal === 1 ? '' : String(row.category_name),
+          accountId: String(row.account_id),
+          amount: Number(row.amount),
+        }),
+      ),
+    )
+    .sort((a, b) => a.date.localeCompare(b.date) || a.amount - b.amount);
+
+  const ages = (db.prepare(AGE_SQL).all(thisMonth) as Row[]).map((row) => [String(row.month), Number(row.age_of_money)]);
+
   return {
     today,
     accounts: [...accounts.values()],
@@ -130,6 +201,9 @@ export function loadDataset(db: DatabaseSync, today: string): Dataset {
     categories: categories.list,
     payees: payees.list,
     flows,
+    plan,
+    upcoming,
+    ageOfMoney: Object.fromEntries(ages) as Record<string, number>,
   };
 }
 

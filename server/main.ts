@@ -5,6 +5,7 @@ import { loadConfig } from './config.ts';
 import { openReader, openWriter } from './db.ts';
 import { DemoSource } from './demo.ts';
 import { createApp } from './http.ts';
+import { SettingsStore } from './settings.ts';
 import { SyncService, YnabSource } from './sync.ts';
 import { readVersion } from './version.ts';
 import { YnabAuth } from './ynab/oauth.ts';
@@ -20,6 +21,7 @@ const dbPath = join(config.dataDir, config.ynab === null ? 'demo.sqlite' : 'ynab
 if (config.ynab === null) rmSync(dbPath, { force: true });
 const writer = openWriter(dbPath);
 const reader = openReader(dbPath);
+const settings = new SettingsStore(join(config.dataDir, config.ynab === null ? 'ajustes-demo.sqlite' : 'ajustes.sqlite'));
 
 const auth = config.ynab === null ? null : new YnabAuth(config.ynab, join(config.dataDir, 'ynab-token.json'));
 const source =
@@ -33,7 +35,7 @@ const source =
 const sync = new SyncService(writer, source);
 
 const version = readVersion();
-const server = createApp({ reader, sync, auth, allowedHosts: config.allowedHosts, webDir: config.webDir, version });
+const server = createApp({ reader, sync, auth, settings, allowedHosts: config.allowedHosts, webDir: config.webDir, version });
 server.listen(config.port, config.host, () => {
   console.log(`YNAB Datagraph ${version ?? 'en desarrollo'}`);
   console.log(`Escuchando en http://${config.host}:${config.port} (${config.ynab === null ? 'datos ficticios' : 'YNAB'})`);
@@ -62,6 +64,7 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     server.close(() => {
       reader.close();
       writer.close();
+      settings.close();
       process.exit(0);
     });
     server.closeAllConnections();

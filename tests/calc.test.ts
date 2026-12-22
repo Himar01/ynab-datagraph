@@ -4,65 +4,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  OTHER, applyFilters, breakdown, monthSummary, monthsBetween, movements, netWorth, openDataset, periodMonths,
+  OTHER, ROOT, applyFilters, breakdown, monthSummary, monthsBetween, movements, netWorth, periodMonths,
   moveSpan, resizeSpan, shareOf, spendingIn, sumByMonth, toggleCategory, toggleGroup, totals, withShortNames, zoomSpan,
   zoomedMonths,
 } from '../client/calc.ts';
-import type { By, Model, Path } from '../client/calc.ts';
-import { loadDataset } from '../server/dataset.ts';
-import { openReader, openWriter, saveExport } from '../server/db.ts';
+import type { By, Model } from '../client/calc.ts';
 import { buildDemoPlan } from '../server/demo.ts';
-import type { Plan, Transaction } from '../server/ynab/types.ts';
-import { temporaryFolder } from './helpers.ts';
-
-const TODAY = '2026-12-15';
-const MONTH = '2026-12';
-const ROOT: Path = { group: '', category: '', payee: '' };
-
-const account = (id: string, onBudget = true) => ({
-  id, name: id, type: 'checking', on_budget: onBudget, closed: false,
-  balance: 0, cleared_balance: 0, uncleared_balance: 0, deleted: false,
-});
-const category = (id: string, group: string, internal = false) => ({
-  id, category_group_id: group, name: internal ? 'Inflow: Ready to Assign' : id,
-  hidden: false, internal, budgeted: 0, activity: 0, balance: 0, deleted: false,
-});
-let nextId = 0;
-const move = (date: string, amount: number, extra: Partial<Transaction> = {}): Transaction => ({
-  id: `t${nextId++}`, date, amount, cleared: 'cleared', approved: true, account_id: 'banco', deleted: false, ...extra,
-});
-
-function withPlan(plan: Partial<Plan>, work: (model: Model) => void): void {
-  const folder = temporaryFolder();
-  const path = folder.path('test.sqlite');
-  const writer = openWriter(path);
-  saveExport(writer, {
-    server_knowledge: 1,
-    plan: {
-      id: 'plan', name: 'P',
-      accounts: [account('banco'), account('tarjeta'), account('fondo', false)],
-      category_groups: [
-        { id: 'interno', name: 'Internal', hidden: false, internal: true, deleted: false },
-        { id: 'casa', name: 'Casa', hidden: false, internal: false, deleted: false },
-        { id: 'futuro', name: 'Futuro', hidden: false, internal: false, deleted: false },
-      ],
-      categories: [category('ingresos', 'interno', true), category('comida', 'casa'), category('luz', 'casa'), category('invertir', 'futuro')],
-      payees: [
-        { id: 'inicial', name: 'Starting Balance', deleted: false },
-        { id: 'tienda', name: 'Tienda', deleted: false },
-      ],
-      ...plan,
-    },
-  }, true, new Date());
-  const reader = openReader(path);
-  try {
-    work(openDataset(loadDataset(reader, TODAY)));
-  } finally {
-    reader.close();
-    writer.close();
-    folder.remove();
-  }
-}
+import { MONTH, category, move, withPlan } from './helpers-plan.ts';
 
 const seriesOf = (model: Model, by: By, path = ROOT, page = 0, flows = model.flows) =>
   breakdown(model, flows, path, by, model.months, page).series;

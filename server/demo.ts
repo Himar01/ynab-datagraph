@@ -9,6 +9,7 @@ import type {
   Payee,
   Plan,
   PlanExport,
+  ScheduledTransaction,
   SubTransaction,
   Transaction,
 } from './ynab/types.ts';
@@ -172,6 +173,7 @@ export function buildDemoPlan(today: Date): Plan {
   });
 
   const groups: CategoryGroup[] = GROUPS.map(([id, name, internal]) => ({ id, name, hidden: false, internal, deleted: false }));
+  const scheduled = buildScheduled(today, payeeId);
   const monthRows = buildMonths(months, transactions, subtransactions);
 
   return {
@@ -193,9 +195,35 @@ export function buildDemoPlan(today: Date): Plan {
     months: monthRows,
     transactions,
     subtransactions,
-    scheduled_transactions: [],
+    scheduled_transactions: scheduled,
   };
 }
+
+// Pagos programados con varias frecuencias.
+function buildScheduled(today: Date, payeeId: (name: string) => string): ScheduledTransaction[] {
+  const rows: [string, string | null, string, number, number][] = [
+    ['Casero', RENT, 'monthly', 10, -805_000],
+    ['Compañía eléctrica', UTILITIES, 'monthly', 13, -68_000],
+    ['Streaming', SUBSCRIPTIONS, 'monthly', 16, -14_990],
+    ['Gimnasio', SUBSCRIPTIONS, 'monthly', 20, -34_900],
+    ['Supermercado', GROCERIES, 'everyOtherWeek', 3, -75_000],
+    ['Aseguradora', TRANSPORT, 'yearly', 25, -312_000],
+    ['Empresa S.L.', INFLOW, 'monthly', 9, 2_280_000],
+  ];
+  return rows.map(([payee, category, frequency, daysAhead, amount], index) => {
+    const date = isoDate(new Date(today.getTime() + daysAhead * 86_400_000));
+    return {
+      id: demoId(800_000 + index), date_first: date, date_next: date, frequency, amount, memo: null,
+      account_id: CHECKING, payee_id: payeeId(payee), category_id: category, transfer_account_id: null, deleted: false,
+    };
+  });
+}
+
+// Lo que se asigna cada mes. En los viajes se guarda poco a poco; el ocio se queda corto.
+const ASSIGNED: Record<string, number> = {
+  [RENT]: 805_000, [UTILITIES]: 75_000, [SUBSCRIPTIONS]: 50_000, [GROCERIES]: 330_000, [RESTAURANTS]: 115_000,
+  [TRANSPORT]: 100_000, [LEISURE]: 40_000, [CLOTHES]: 45_000, [TRAVEL]: 100_000, [INVESTING]: 100_000,
+};
 
 function buildMonths(months: string[], transactions: Transaction[], subtransactions: SubTransaction[]): Month[] {
   const dates = new Map(transactions.map((transaction) => [transaction.id, transaction.date]));
@@ -211,21 +239,17 @@ function buildMonths(months: string[], transactions: Transaction[], subtransacti
   }
 
   let available = 0;
-  return months.map((month) => {
+  const balances = new Map<string, number>();
+  return months.map((month, index) => {
     const amountOf = (category: string): number => activity.get(`${month.slice(0, 7)} ${category}`) ?? 0;
     const categories: Category[] = GROUPS.flatMap(([groupId, , internal, items]) =>
-      items.map(([id, name]) => ({
-        id,
-        category_group_id: groupId,
-        name,
-        hidden: false,
-        internal,
-        // En la demostración se asigna justo lo que se gasta.
-        budgeted: internal ? 0 : -amountOf(id),
-        activity: amountOf(id),
-        balance: 0,
-        deleted: false,
-      })),
+      items.map(([id, name]) => {
+        const budgeted = internal ? 0 : ASSIGNED[id]!;
+        // Como en YNAB, lo que sobra pasa al mes siguiente y lo que falta no.
+        const balance = internal ? 0 : Math.max(0, balances.get(id) ?? 0) + budgeted + amountOf(id);
+        balances.set(id, balance);
+        return { id, category_group_id: groupId, name, hidden: false, internal, budgeted, activity: amountOf(id), balance, deleted: false };
+      }),
     );
     const budgeted = categories.reduce((sum, category) => sum + category.budgeted, 0);
     const income = amountOf(INFLOW);
@@ -234,9 +258,9 @@ function buildMonths(months: string[], transactions: Transaction[], subtransacti
       month,
       income,
       budgeted,
-      activity: -budgeted,
+      activity: categories.reduce((sum, category) => sum + (category.internal ? 0 : category.activity), 0),
       to_be_budgeted: available,
-      age_of_money: null,
+      age_of_money: 34 + index * 2 + (index % 3) * 3,
       deleted: false,
       categories,
     };

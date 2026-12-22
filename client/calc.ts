@@ -1,19 +1,23 @@
 // Todos los cálculos de la pantalla. Cada sección usa estas funciones, así que sus totales coinciden (CAL-7).
 // No depende del navegador: se prueba con Node.
 
-import type { AccountData, Dataset } from '../server/dataset.ts';
+import type { AccountData, Dataset, Upcoming } from '../server/dataset.ts';
+import type { Settings } from '../server/settings.ts';
 
-export type By = 'group' | 'category' | 'payee';
+export type By = 'class' | 'group' | 'category' | 'payee';
 
 export interface Flow {
   date: string;
   month: string;
   day: number;
   isIncome: boolean;
+  // De un grupo que no cuenta como gasto (AJU-1).
+  isAside: boolean;
   amount: number;
   memo: string | null;
   accountId: string;
   accountName: string;
+  classId: string;
   groupId: string;
   categoryId: string;
   categoryName: string;
@@ -25,6 +29,8 @@ export interface Group {
   id: string;
   name: string;
   short: string;
+  // Letra inicial, como la C de «C - Caprichos», o NONE (AJU-2).
+  classId: string;
 }
 
 export interface Category {
@@ -43,9 +49,27 @@ export interface Model {
   categories: Category[];
   payees: Map<string, string>;
   flows: Flow[];
+  settings: Settings;
+  plan: PlanRow[];
+  upcoming: Upcoming[];
+  ageOfMoney: Record<string, number>;
+}
+
+export interface PlanRow {
+  month: string;
+  categoryId: string;
+  categoryName: string;
+  groupId: string;
+  groupName: string;
+  assigned: number;
+  // En positivo.
+  spent: number;
+  available: number;
 }
 
 export interface Path {
+  // Solo si se ha entrado desde una clase.
+  klass?: string;
   group: string;
   category: string;
   payee: string;
@@ -61,6 +85,7 @@ export interface Series {
 }
 
 export const OTHER = 'other';
+export const NONE = 'none';
 export const PALETTE_SIZE = 7;
 const AVERAGE_MONTHS = 6;
 
@@ -72,7 +97,11 @@ export function shareOf(amount: number, amounts: number[]): number | null {
   return amount > 0 ? amount / sum(amounts.filter((item) => item > 0)) : null;
 }
 
-export function openDataset(data: Dataset): Model {
+const NO_SETTINGS: Settings = { aside: [], classNames: {} };
+
+export function openDataset(data: Dataset, settings: Settings = NO_SETTINGS): Model {
+  const aside = new Set(settings.aside);
+  const allGroups = new Map(withShortNames(data.groups).map((group) => [group.id, group]));
   const flows = data.flows.map(([date, isIncome, amount, memo, account, category, payee]): Flow => {
     const { id: categoryId, name: categoryName, groupId } = data.categories[category]!;
     return {
@@ -80,10 +109,12 @@ export function openDataset(data: Dataset): Model {
       month: date.slice(0, 7),
       day: Number(date.slice(8, 10)),
       isIncome: isIncome === 1,
+      isAside: isIncome === 0 && aside.has(groupId),
       amount,
       memo,
       accountId: data.accounts[account]!.id,
       accountName: data.accounts[account]!.name,
+      classId: allGroups.get(groupId)!.classId,
       groupId,
       categoryId,
       categoryName,
@@ -105,6 +136,16 @@ export function openDataset(data: Dataset): Model {
     categories,
     payees: new Map(data.payees.map((payee) => [payee.id, payee.name])),
     flows,
+    settings,
+    plan: data.plan.map(([month, category, assigned, activity, available]) => {
+      const { id, name, groupId } = data.categories[category]!;
+      return {
+        month, categoryId: id, categoryName: name, groupId, groupName: allGroups.get(groupId)!.short,
+        assigned, spent: 0 - activity, available,
+      };
+    }),
+    upcoming: data.upcoming,
+    ageOfMoney: data.ageOfMoney,
   };
 }
 
@@ -115,7 +156,22 @@ export function withShortNames(groups: { id: string; name: string }[]): Group[] 
   const shorten = (name: string): string => name.split(' - ').at(-1)!.trim() || name;
   const times = new Map<string, number>();
   for (const { name } of groups) times.set(shorten(name), (times.get(shorten(name)) ?? 0) + 1);
-  return groups.map(({ id, name }) => ({ id, name, short: times.get(shorten(name)) === 1 ? shorten(name) : name }));
+  return groups.map(({ id, name }) => ({
+    id,
+    name,
+    short: times.get(shorten(name)) === 1 ? shorten(name) : name,
+    classId: /^(\p{L}{1,3}) - /u.exec(name)?.[1] ?? NONE,
+  }));
+}
+
+export const className = (model: Model, id: string): string =>
+  id === NONE ? 'Sin clase' : (model.settings.classNames[id] ?? `Clase ${id}`);
+
+// Las clases de los grupos que cuentan como gasto. Con menos de dos no aportan nada y no se ofrecen.
+export function classesOf(model: Model): string[] {
+  const used = model.groups.filter((group) => !model.settings.aside.includes(group.id)).map((group) => group.classId);
+  const classes = [...new Set(used)].sort();
+  return classes.filter((id) => id !== NONE).length > 1 ? classes : [];
 }
 
 // ---------- Filtros globales (INT-6) ----------
@@ -211,17 +267,19 @@ export function sumByMonth(flows: Flow[], months: string[]): number[] {
 
 // ---------- Desglose del gasto ----------
 
+// Lo que va aparte no es gasto: solo se ve al entrar en su grupo.
 export const spendingIn = (flows: Flow[], path: Path): Flow[] =>
   flows.filter(
     (flow) =>
       !flow.isIncome &&
-      (path.group === '' || flow.groupId === path.group) &&
+      (path.group === '' ? !flow.isAside : flow.groupId === path.group) &&
+      (!path.klass || flow.classId === path.klass) &&
       (path.category === '' || flow.categoryId === path.category) &&
       (path.payee === '' || flow.payeeId === path.payee),
   );
 
 const idOf = (flow: Flow, by: By): string =>
-  by === 'group' ? flow.groupId : by === 'category' ? flow.categoryId : flow.payeeId;
+  by === 'class' ? flow.classId : by === 'group' ? flow.groupId : by === 'category' ? flow.categoryId : flow.payeeId;
 
 export interface Breakdown {
   series: Series[];
@@ -229,8 +287,11 @@ export interface Breakdown {
   empty: number;
 }
 
-// `page` es el tramo de siete elementos que se dibuja: 0 al entrar, y uno más cada vez que se abre «Otros».
-export function breakdown(model: Model, flows: Flow[], path: Path, by: By, months: string[], page: number): Breakdown {
+// `page` es el tramo que se dibuja: 0 al entrar, y uno más cada vez que se abre «Otros». Cada tramo tiene `size` elementos;
+// los que no caben en la paleta van en gris.
+export function breakdown(
+  model: Model, flows: Flow[], path: Path, by: By, months: string[], page: number, size = PALETTE_SIZE,
+): Breakdown {
   // El orden sale de todo el histórico sin filtrar: así cada elemento conserva su color (INT-10).
   const history = new Map<string, number>();
   for (const flow of spendingIn(model.flows, path)) {
@@ -239,9 +300,9 @@ export function breakdown(model: Model, flows: Flow[], path: Path, by: By, month
   const ranked = [...history]
     .sort(([a, amountA], [b, amountB]) => amountB - amountA || a.localeCompare(b))
     .map(([id]) => id)
-    .slice(page * PALETTE_SIZE);
-  const main = ranked.slice(0, PALETTE_SIZE);
-  const others = new Set(ranked.slice(PALETTE_SIZE));
+    .slice(page * size);
+  const main = ranked.slice(0, size);
+  const others = new Set(ranked.slice(size));
 
   const position = new Map(months.map((month, index) => [month, index]));
   const values = new Map<string, number[]>();
@@ -261,12 +322,14 @@ export function breakdown(model: Model, flows: Flow[], path: Path, by: By, month
     const row = values.get(id);
     if (row === undefined) return [];
     const other = id === OTHER;
-    return [{ id, name: other ? 'Otros' : nameOf(model, by, id), color: other ? null : index, values: row, total: sum(row) }];
+    const color = other || index >= PALETTE_SIZE ? null : index;
+    return [{ id, name: other ? 'Otros' : nameOf(model, by, id), color, values: row, total: sum(row) }];
   });
   return { series, empty: ranked.filter((id) => !seen.has(id)).length };
 }
 
 export function nameOf(model: Model, by: By, id: string): string {
+  if (by === 'class') return className(model, id);
   const name =
     by === 'group'
       ? model.groups.find((group) => group.id === id)?.short
@@ -274,6 +337,189 @@ export function nameOf(model: Model, by: By, id: string): string {
         ? model.categories.find((category) => category.id === id)?.name
         : model.payees.get(id);
   return name ?? 'Ya no existe';
+}
+
+export const ROOT: Path = { group: '', category: '', payee: '' };
+
+export interface AsideRow {
+  id: string;
+  name: string;
+  total: number;
+  // Desde el primer movimiento: en un préstamo, lo que falta por devolver.
+  ever: number;
+}
+
+export function asideGroups(model: Model, flows: Flow[], months: string[]): AsideRow[] {
+  const wanted = new Set(months);
+  return model.groups
+    .filter((group) => model.settings.aside.includes(group.id))
+    .map((group) => {
+      const own = flows.filter((flow) => flow.isAside && flow.groupId === group.id);
+      return { id: group.id, name: group.short, total: sum(own.filter((flow) => wanted.has(flow.month)).map((flow) => flow.amount)), ever: sum(own.map((flow) => flow.amount)) };
+    });
+}
+
+// ---------- Comparaciones ----------
+
+export interface Difference {
+  id: string;
+  name: string;
+  now: number;
+  before: number;
+  change: number;
+}
+
+// Con el mes en curso se comparan los mismos días de los dos periodos (GAS-3).
+export const lastComparableDay = (model: Model, month: string): number =>
+  month === model.current ? Number(model.today.slice(8, 10)) : 31;
+
+export function monthBefore(month: string, count: number): string {
+  const [year, number] = month.split('-').map(Number) as [number, number];
+  return new Date(Date.UTC(year, number - 1 - count, 1)).toISOString().slice(0, 7);
+}
+
+// Compara el gasto de un mes con el de otro, de mayor subida a mayor bajada. `null` si no hay datos del otro.
+export function compareMonths(model: Model, flows: Flow[], path: Path, by: By, month: string, other: string): Difference[] | null {
+  if (!model.months.includes(other)) return null;
+  const until = lastComparableDay(model, month);
+  const rows = new Map<string, Difference>();
+  for (const flow of spendingIn(flows, path)) {
+    if ((flow.month !== month && flow.month !== other) || flow.day > until) continue;
+    const id = idOf(flow, by);
+    const row = rows.get(id) ?? { id, name: nameOf(model, by, id), now: 0, before: 0, change: 0 };
+    row[flow.month === month ? 'now' : 'before'] += flow.amount;
+    row.change = row.now - row.before;
+    rows.set(id, row);
+  }
+  return [...rows.values()].filter((row) => row.now !== 0 || row.before !== 0).sort((a, b) => b.change - a.change);
+}
+
+export interface Change extends Difference {
+  // Gasto de la misma categoría en ese mes del año pasado, entero.
+  lastYear: number;
+}
+
+// Las categorías que más se apartan de su media, hasta el mismo día del mes (RES-5).
+export function biggestChanges(model: Model, flows: Flow[], month: string, count: number): Change[] {
+  const previous = previousMonths(model, month);
+  if (previous.length === 0) return [];
+  const until = lastComparableDay(model, month);
+  const yearAgo = monthBefore(month, 12);
+  const rows = new Map<string, Change>();
+  for (const flow of spendingIn(flows, ROOT)) {
+    const row = rows.get(flow.categoryId) ?? { id: flow.categoryId, name: flow.categoryName, now: 0, before: 0, change: 0, lastYear: 0 };
+    if (flow.month === yearAgo) row.lastYear += flow.amount;
+    if (flow.day <= until && flow.month === month) row.now += flow.amount;
+    if (flow.day <= until && previous.includes(flow.month)) row.before += flow.amount;
+    rows.set(flow.categoryId, row);
+  }
+  return [...rows.values()]
+    .map((row) => {
+      const before = Math.round(row.before / previous.length);
+      return { ...row, before, change: row.now - before };
+    })
+    .filter((row) => row.change !== 0)
+    .sort((a, b) => Math.abs(b.change) - Math.abs(a.change))
+    .slice(0, count)
+    .sort((a, b) => b.change - a.change);
+}
+
+// Gasto de cada día del mes, en orden (GAS-4).
+export function dailySpending(flows: Flow[], path: Path, month: string): number[] {
+  const days = new Array<number>(daysInMonth(month)).fill(0);
+  for (const flow of spendingIn(flows, path)) if (flow.month === month) days[flow.day - 1]! += flow.amount;
+  return days;
+}
+
+// ---------- Plan (GAS-5) ----------
+
+// Excedida es la que tiene el disponible en negativo, como en YNAB: gastar lo guardado de otros meses no es excederse.
+export function planOf(model: Model, month: string, excluded: string[]): { over: PlanRow[]; within: PlanRow[] } {
+  const rows = model.plan.filter(
+    (row) => row.month === month && !excluded.includes(row.groupId) && !excluded.includes(row.categoryId),
+  );
+  return {
+    over: rows.filter((row) => row.available < 0).sort((a, b) => a.available - b.available),
+    within: rows.filter((row) => row.available >= 0).sort((a, b) => usedShare(b) - usedShare(a) || b.available - a.available),
+  };
+}
+
+// Parte gastada de lo que había para gastar en el mes: lo asignado y lo que venía de antes.
+export function usedShare({ spent, available }: PlanRow): number {
+  const had = available + spent;
+  return spent <= 0 ? 0 : had <= 0 ? 1 : Math.min(1, spent / had);
+}
+
+// ---------- Flujo ----------
+
+export interface MonthFlow {
+  income: number[];
+  spending: number[];
+  aside: number[];
+  // Ingresado menos gastado.
+  net: number[];
+}
+
+export function monthFlow(flows: Flow[], months: string[]): MonthFlow {
+  const income = sumByMonth(flows.filter((flow) => flow.isIncome), months);
+  const spending = sumByMonth(spendingIn(flows, ROOT), months);
+  return {
+    income,
+    spending,
+    aside: sumByMonth(flows.filter((flow) => flow.isAside), months),
+    net: income.map((amount, index) => amount - spending[index]!),
+  };
+}
+
+// Parte de lo ingresado que no se gasta. Sin ingresos no tiene sentido.
+export const savingsRate = (income: number, spending: number): number | null => (income > 0 ? (income - spending) / income : null);
+
+export interface Stream {
+  id: string;
+  name: string;
+  amount: number;
+}
+
+// De dónde sale el dinero y adónde va. Los dos lados suman lo mismo (FLU-3).
+export function moneyPath(model: Model, flows: Flow[], months: string[]): { from: Stream[]; to: Stream[]; total: number } {
+  const wanted = new Set(months);
+  const inside = flows.filter((flow) => wanted.has(flow.month));
+  const income = sum(inside.filter((flow) => flow.isIncome).map((flow) => flow.amount));
+  const byGroup = new Map<string, number>();
+  for (const flow of inside) if (!flow.isIncome) byGroup.set(flow.groupId, (byGroup.get(flow.groupId) ?? 0) + flow.amount);
+  const groups = [...byGroup]
+    .map(([id, amount]) => ({ id, name: nameOf(model, 'group', id), amount }))
+    .sort((a, b) => b.amount - a.amount);
+  const returned = groups.filter((group) => group.amount < 0).map((group) => ({ ...group, amount: 0 - group.amount }));
+  const to = groups.filter((group) => group.amount > 0);
+  const from: Stream[] = income > 0 ? [{ id: 'income', name: 'Ingresos', amount: income }] : [];
+  if (returned.length > 0) from.push({ id: 'returned', name: 'Devoluciones', amount: sum(returned.map((group) => group.amount)) });
+  const left = sum(from.map((item) => item.amount)) - sum(to.map((item) => item.amount)) + Math.min(0, income);
+  if (left > 0) to.push({ id: 'left', name: 'Queda sin gastar', amount: left });
+  if (left < 0) from.push({ id: 'before', name: 'De lo que ya tenías', amount: 0 - left });
+  if (income < 0) to.push({ id: 'income', name: 'Ingresos corregidos', amount: 0 - income });
+  return { from, to, total: sum(to.map((item) => item.amount)) };
+}
+
+export interface TableRow {
+  id: string;
+  name: string;
+  values: number[];
+}
+
+// Suma por mes de cada elemento, de mayor a menor (FLU-4).
+export function rowsBy(flows: Flow[], months: string[], key: (flow: Flow) => [id: string, name: string]): TableRow[] {
+  const position = new Map(months.map((month, index) => [month, index]));
+  const rows = new Map<string, TableRow>();
+  for (const flow of flows) {
+    const index = position.get(flow.month);
+    if (index === undefined) continue;
+    const [id, name] = key(flow);
+    const row = rows.get(id) ?? { id, name, values: months.map(() => 0) };
+    row.values[index]! += flow.amount;
+    rows.set(id, row);
+  }
+  return [...rows.values()].sort((a, b) => sum(b.values) - sum(a.values));
 }
 
 // ---------- Ritmo y cifras del mes ----------
@@ -295,10 +541,13 @@ export interface MonthSummary {
   pace: Pace;
 }
 
+const previousMonths = (model: Model, month: string): string[] =>
+  model.months.filter((item) => item < month).slice(-AVERAGE_MONTHS);
+
 export function monthSummary(model: Model, flows: Flow[], month: string): MonthSummary {
-  const previous = model.months.filter((item) => item < month).slice(-AVERAGE_MONTHS);
+  const previous = previousMonths(model, month);
   const income = flows.filter((flow) => flow.isIncome);
-  const spending = flows.filter((flow) => !flow.isIncome);
+  const spending = spendingIn(flows, ROOT);
   const average = (items: Flow[]): number | null =>
     previous.length === 0 ? null : Math.round(sum(sumByMonth(items, previous)) / previous.length);
   const pace = buildPace(model, spending, month, previous);
@@ -366,10 +615,14 @@ export type Kind = '' | 'in' | 'out';
 
 export function movements(flows: Flow[], path: Path, kind: Kind, months: string[]): { list: Flow[]; total: number } {
   const wanted = new Set(months);
-  const inPath = path.group + path.category + path.payee !== '';
-  const outgoing = kind === 'in' ? [] : spendingIn(flows, path);
-  // Al venir de un gasto solo se ven gastos.
-  const incoming = kind === 'out' || inPath ? [] : flows.filter((flow) => flow.isIncome);
+  const inPath = (path.klass ?? '') + path.group + path.category + path.payee !== '';
+  // Sin elegir nada se ve todo, también lo que va aparte del gasto.
+  const outgoing = kind === 'in' ? [] : kind === '' && !inPath ? flows.filter((flow) => !flow.isIncome) : spendingIn(flows, path);
+  // Al venir de un gasto solo se ven gastos; al venir de un ingreso, solo los de ese origen.
+  const incoming =
+    kind === 'out' || (inPath && kind !== 'in')
+      ? []
+      : flows.filter((flow) => flow.isIncome && (path.payee === '' || flow.payeeId === path.payee));
   const list = [...incoming, ...outgoing]
     .filter((flow) => wanted.has(flow.month))
     .sort((a, b) => b.date.localeCompare(a.date));
@@ -378,6 +631,65 @@ export function movements(flows: Flow[], path: Path, kind: Kind, months: string[
 
 // Con el signo que se ve en el banco: los gastos restan.
 export const signed = (flow: Flow): number => (flow.isIncome ? flow.amount : 0 - flow.amount);
+
+const plain = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+// Busca cada palabra en beneficiario, categoría, cuenta y nota, sin distinguir acentos ni mayúsculas (MOV-1).
+export function searchFlows(flows: Flow[], query: string): Flow[] {
+  const words = plain(query).split(/\s+/).filter(Boolean);
+  if (words.length === 0) return flows;
+  return flows.filter((flow) => {
+    const text = plain([flow.payeeName, flow.isIncome ? 'Ingreso' : flow.categoryName, flow.accountName, flow.memo ?? ''].join(' '));
+    return words.every((word) => text.includes(word));
+  });
+}
+
+export const ORDERS = ['date', 'payee', 'category', 'account', 'amount'] as const;
+export type Order = (typeof ORDERS)[number];
+
+export const categoryOf = (flow: Flow): string => (flow.isIncome ? 'Ingreso' : flow.categoryName);
+// Los emojis del principio no cuentan al ordenar.
+const letters = (text: string): string => text.replace(/^[^\p{L}\p{N}]+/u, '');
+
+// A igualdad, lo más reciente primero (MOV-2).
+export function sortFlows(flows: Flow[], order: Order, down: boolean): Flow[] {
+  const compare: Record<Order, (a: Flow, b: Flow) => number> = {
+    date: (a, b) => a.date.localeCompare(b.date),
+    payee: (a, b) => letters(a.payeeName).localeCompare(letters(b.payeeName), 'es'),
+    category: (a, b) => letters(categoryOf(a)).localeCompare(letters(categoryOf(b)), 'es'),
+    account: (a, b) => letters(a.accountName).localeCompare(letters(b.accountName), 'es'),
+    amount: (a, b) => signed(a) - signed(b),
+  };
+  return [...flows].sort((a, b) => (down ? -1 : 1) * compare[order](a, b) || b.date.localeCompare(a.date));
+}
+
+export type GroupBy = '' | 'month' | 'category' | 'payee' | 'account';
+
+export interface FlowGroup {
+  id: string;
+  name: string;
+  list: Flow[];
+  total: number;
+}
+
+// Los meses, del más reciente al más antiguo; lo demás, por importe (MOV-3).
+export function groupFlows(flows: Flow[], by: Exclude<GroupBy, ''>): FlowGroup[] {
+  const key: Record<Exclude<GroupBy, ''>, (flow: Flow) => [string, string]> = {
+    month: (flow) => [flow.month, flow.month],
+    category: (flow) => (flow.isIncome ? ['income', 'Ingreso'] : [flow.categoryId, flow.categoryName]),
+    payee: (flow) => [flow.payeeId, flow.payeeName],
+    account: (flow) => [flow.accountId, flow.accountName],
+  };
+  const groups = new Map<string, FlowGroup>();
+  for (const flow of flows) {
+    const [id, name] = key[by](flow);
+    const group = groups.get(id) ?? { id, name, list: [], total: 0 };
+    group.list.push(flow);
+    group.total += signed(flow);
+    groups.set(id, group);
+  }
+  return [...groups.values()].sort((a, b) => (by === 'month' ? b.id.localeCompare(a.id) : Math.abs(b.total) - Math.abs(a.total)));
+}
 
 // ---------- Fechas ----------
 
