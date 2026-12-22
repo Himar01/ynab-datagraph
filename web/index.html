@@ -10,34 +10,6 @@
   <script type="module" src="/app.js"></script>
 </head>
 <body>
-  <main>
-    <header>
-      <div>
-        <h1 id="plan">YNAB Datagraph</h1>
-        <p id="synced" class="muted" role="status">Cargando…</p>
-      </div>
-      <button id="refresh" type="button">Actualizar</button>
-    </header>
-
-    <p id="demo" class="notice" hidden>Estás viendo datos ficticios. No hay ninguna cuenta de YNAB conectada.</p>
-    <p id="connect" class="notice" hidden>La app no está conectada a YNAB. <a href="/oauth/start">Autorizar acceso de solo lectura</a></p>
-    <p id="error" class="notice error" role="alert" hidden></p>
-
-    <div id="content" hidden>
-      <section class="total">
-        <h2>Patrimonio neto</h2>
-        <p id="net-worth"></p>
-      </section>
-      <section>
-        <h2>Cuentas</h2>
-        <ul id="accounts"></ul>
-      </section>
-      <section>
-        <h2>Comprobación de datos</h2>
-        <p id="check"></p>
-        <p id="range" class="muted"></p>
-      </section>
-    </div>
-  </main>
+  <div id="root"></div>
 </body>
 </html>
