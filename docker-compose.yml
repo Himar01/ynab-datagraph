@@ -1,0 +1,31 @@
+# No edites este archivo en el servidor: la siguiente entrega trae el suyo.
+# La configuración va en ../.env y los datos en ../data, fuera de la carpeta de cada versión.
+name: ynab-datagraph
+
+services:
+  app:
+    build: .
+    image: ynab-datagraph:local
+    container_name: ynab-datagraph
+    env_file: ../.env
+    environment:
+      HOST: 0.0.0.0
+      PORT: "8080"
+      DATA_DIR: /data
+      WEB_DIR: ./web
+    ports:
+      - "8080:8080"
+    volumes:
+      - ../data:/data
+    read_only: true
+    tmpfs: ["/tmp:size=64m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    pids_limit: 100
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: "3"
