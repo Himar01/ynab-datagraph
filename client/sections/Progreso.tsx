@@ -1,6 +1,6 @@
 // Cómo sube o baja cada mes el disponible de las categorías que se siguen (PAT-5 a PAT-7).
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent } from 'react';
 
 import type { Settings } from '../../server/settings.ts';
@@ -16,15 +16,15 @@ import { Segmented } from '../pieces.tsx';
 import type { View } from '../state.ts';
 import { go, isOpen, openDetail } from '../useView.ts';
 
-// Con menos no se ve la evolución y con más no caben.
-const [FEWEST, MOST] = [6, 18];
-// Con más columnas no cabe el importe encima de cada una.
-const WITH_AMOUNTS = 12;
+// Con menos no se ve la evolución.
+const FEWEST = 6;
+// Con más, las columnas no se estrechan: el dibujo se desplaza.
+const FIT = 12;
 // Parte de la altura que ocupa el dibujo: el resto es para los importes.
 const HEIGHT = 84;
 
 function monthsShown({ model, period }: SectionProps): string[] {
-  const chosen = monthsIn(period).filter((month) => month <= model.current).slice(-MOST);
+  const chosen = monthsIn(period).filter((month) => month <= model.current);
   const from = addMonths(chosen.at(-1)!, 1 - FEWEST);
   return chosen.length >= FEWEST ? chosen : model.months.filter((month) => month >= from && month <= chosen.at(-1)!);
 }
@@ -67,7 +67,6 @@ export function Progreso(props: SectionProps & { onSave: (settings: Settings) =>
             <>
               Tienes {money.short(available)} disponibles en {plural(list.length, 'categoría', 'categorías')}.
               {monthsIn(period).length < months.length && ` Con menos de ${FEWEST} meses elegidos se enseñan ${months.length}, para que se vea la evolución.`}
-              {monthsIn(period).length > MOST && ` Se enseñan los últimos ${MOST} meses.`}
               {(view.xa.length > 0 || view.xc.length > 0) && ' Los filtros no afectan al disponible.'}
             </>
           )
@@ -106,6 +105,7 @@ export function Progreso(props: SectionProps & { onSave: (settings: Settings) =>
       <p className="muted chart-note">
         {asTotal ? 'Cada barra es lo disponible al acabar el mes.' : 'Cada escalón sube o baja desde donde quedó el mes anterior.'} Pulsa un mes para ver por qué cambió.
         {month === model.current && ' El rayado es el mes en curso.'}
+        {months.length > FIT && ' Si no caben todos los meses, desliza hacia los lados.'}
       </p>
       <div className="progress">
         {list.map((item) => <Category key={item.id} {...item} asTotal={asTotal} model={model} view={view} money={money} />)}
@@ -130,7 +130,9 @@ function Category({ id, name, steps, asTotal, model, view, money }: { id: string
   // Si nunca cambia, va a media altura.
   const at = (amount: number): number => (height === 0 ? HEIGHT / 2 : ((amount - low) / height) * HEIGHT);
   const level: Level = { kind: 'plan', id };
-  const { box, spot, hide, ...pointer } = useSpot();
+  const long = steps.length > FIT;
+  const { box, spot, hide, follow, ...pointer } = useSpot(long);
+  const strip = useStrip(steps);
 
   return (
     <article>
@@ -145,37 +147,71 @@ function Category({ id, name, steps, asTotal, model, view, money }: { id: string
           {mean !== null && ` · media ${money.signed(mean)} al mes`}
         </span>
       </p>
-      <div ref={box} className="stairs" {...pointer}>
+      <div ref={box} className="stairs-box" {...pointer}>
         {spot && steps[spot.index] && <Hint step={steps[spot.index]!} spot={spot} ongoing={steps[spot.index]!.month === model.current} money={money} />}
-        {steps.map((step, index) => {
-          const start = asTotal ? 0 : step.from;
-          const [bottom, top] = [at(Math.min(start, step.available)), at(Math.max(start, step.available))];
-          const scope = wholeMonths(step.month);
-          const kind = step.available < start ? 'down' : step.available === start ? 'flat' : '';
-          // En el móvil no caben todas las etiquetas: una sí y otra no.
-          const far = (steps.length - 1 - index) % 2 === 0 || steps.length <= FEWEST ? '' : steps.length > WITH_AMOUNTS ? 'off' : 'far';
-          return (
-            <button
-              key={step.month}
-              type="button"
-              className={spot?.index === index ? 'seen' : undefined}
-              aria-expanded={isOpen(view, [level], scope)}
-              aria-label={`${longMonth(step.month)}: ${money.short(step.available)} disponibles, cambio ${money.signed(step.change)}`}
-              onClick={() => {
-                hide();
-                openDetail([level], scope);
-              }}
-            >
-              <i className={step.month === model.current ? `${kind} ongoing` : kind} style={{ bottom: `${bottom}%`, height: `${top - bottom}%` }} />
-              {!asTotal && index < steps.length - 1 && <u style={{ bottom: `${at(step.available)}%` }} />}
-              {steps.length <= WITH_AMOUNTS && <em className={`${far} ${step.change < 0 ? 'bad' : ''}`} style={{ bottom: `${top}%` }}>{brief(step.change)}</em>}
-              <small className={far}>{shortMonth(step.month)}</small>
-            </button>
-          );
-        })}
+        <div ref={strip} className={long ? 'stairs long' : 'stairs'} onScroll={follow}>
+          {steps.map((step, index) => {
+            const start = asTotal ? 0 : step.from;
+            const [bottom, top] = [at(Math.min(start, step.available)), at(Math.max(start, step.available))];
+            const scope = wholeMonths(step.month);
+            const kind = step.available < start ? 'down' : step.available === start ? 'flat' : '';
+            // En el móvil no caben todas las etiquetas: una sí y otra no.
+            const far = (steps.length - 1 - index) % 2 === 0 || steps.length <= FEWEST || long ? '' : 'far';
+            return (
+              <button
+                key={step.month}
+                type="button"
+                className={spot?.index === index ? 'seen' : undefined}
+                aria-expanded={isOpen(view, [level], scope)}
+                aria-label={`${longMonth(step.month)}: ${money.short(step.available)} disponibles, cambio ${money.signed(step.change)}`}
+                onClick={() => {
+                  hide();
+                  openDetail([level], scope);
+                }}
+              >
+                <i className={step.month === model.current ? `${kind} ongoing` : kind} style={{ bottom: `${bottom}%`, height: `${top - bottom}%` }} />
+                {!asTotal && index < steps.length - 1 && <u style={{ bottom: `${at(step.available)}%` }} />}
+                <em className={`${far} ${step.change < 0 ? 'bad' : ''}`} style={{ bottom: `${top}%` }}>{brief(step.change)}</em>
+                <small className={far}>{shortMonth(step.month)}</small>
+              </button>
+            );
+          })}
+        </div>
       </div>
     </article>
   );
+}
+
+// ---------- Desplazamiento, con muchos meses ----------
+
+// Empieza por los meses más recientes, y los bordes se difuminan si hay más hacia ese lado.
+function useStrip(steps: Step[]) {
+  const strip = useRef<HTMLDivElement>(null);
+  const shown = steps.map((step) => step.month).join();
+  useLayoutEffect(() => {
+    const element = strip.current!;
+    let atEnd = true;
+    const fade = () => {
+      const left = element.scrollWidth - element.clientWidth - element.scrollLeft;
+      atEnd = left <= 1;
+      element.style.setProperty('--before', element.scrollLeft > 1 ? '2rem' : '0rem');
+      element.style.setProperty('--after', atEnd ? '0rem' : '2rem');
+    };
+    // También al cambiar de tamaño, por ejemplo al girar el móvil.
+    const fit = () => {
+      if (atEnd) element.scrollLeft = element.scrollWidth;
+      fade();
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(element);
+    element.addEventListener('scroll', fade);
+    return () => {
+      observer.disconnect();
+      element.removeEventListener('scroll', fade);
+    };
+  }, [shown]);
+  return strip;
 }
 
 // ---------- Datos del mes por el que se pasa ----------
@@ -193,7 +229,7 @@ interface Spot {
 const ROOMY = 460;
 
 // Mes que está bajo el cursor o el dedo. Con el dedo se queda puesto hasta tocar en otro sitio.
-function useSpot() {
+function useSpot(long: boolean) {
   const box = useRef<HTMLDivElement>(null);
   const [spot, setSpot] = useState<Spot | null>(null);
   const hide = () => setSpot(null);
@@ -207,15 +243,18 @@ function useSpot() {
     return () => document.removeEventListener('pointerdown', outside);
   }, [spot === null]);
 
-  const find = ({ clientX }: PointerEvent) => {
+  const place = (isIt: (column: DOMRect, index: number) => boolean) => {
     const area = box.current!.getBoundingClientRect();
     const columns = [...box.current!.querySelectorAll('button')].map((column) => column.getBoundingClientRect());
-    const index = columns.findIndex(({ left, right }) => clientX >= left && clientX < right);
+    const index = columns.findIndex(isIt);
     if (index < 0) return;
     const { left, width } = columns[index]!;
     const center = left - area.left + width / 2;
+    // Se ha ido por un lado al desplazar.
+    if (center < 0 || center > area.width) return hide();
     setSpot({ index, center, half: width / 2, side: area.width < ROOMY ? 'above' : center < area.width / 2 ? 'right' : 'left' });
   };
+  const find = ({ clientX }: PointerEvent) => place(({ left, right }) => clientX >= left && clientX < right);
   return {
     box,
     spot,
@@ -223,8 +262,9 @@ function useSpot() {
     onPointerDown: find,
     onPointerMove: find,
     onPointerLeave: (event: PointerEvent) => event.pointerType === 'mouse' && hide(),
-    // El dedo ha empezado a mover la página.
-    onPointerCancel: hide,
+    // El dedo ha empezado a mover la página. Si lo que se mueve es el dibujo, los datos van con su mes.
+    onPointerCancel: () => !long && hide(),
+    follow: () => spot && place((_, index) => index === spot.index),
   };
 }
 

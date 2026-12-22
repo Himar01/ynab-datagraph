@@ -371,7 +371,19 @@ button.row:hover .track, .row[aria-expanded="true"] .track { background: var(--l
 .progress h2 { margin: 0; overflow-wrap: anywhere; }
 .progress article > p { grid-column: 1 / -1; }
 .progress article > .amount { font-size: 1.6rem; font-weight: 650; line-height: 1.2; }
-.stairs { position: relative; grid-column: 1 / -1; display: flex; height: 14rem; margin-top: 1.5rem; padding-bottom: 1.6rem; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.stairs-box { position: relative; grid-column: 1 / -1; min-width: 0; margin-top: 1.5rem; }
+.stairs { display: flex; height: 14rem; padding-bottom: 1.6rem; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+/* Con muchos meses se desplaza. Los bordes se difuminan si queda algo por ver. */
+.stairs.long {
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+  touch-action: auto;
+  mask-image: linear-gradient(to right, transparent, #000 var(--before), #000 calc(100% - var(--after)), transparent);
+}
+.stairs.long button { flex: 1 0 3.1rem; }
+.stairs.long em { left: 0; right: 0; }
 .stairs button { position: relative; flex: 1; height: 100%; min-height: 0; padding: 0; border: 0; border-radius: 0.4rem; }
 .stairs .seen { background: var(--soft); }
 .hint { position: absolute; z-index: 4; top: 0; width: 13rem; padding: 0.6rem 0.75rem; border: 1px solid var(--line); border-radius: 0.6rem; background: var(--surface); box-shadow: 0 10px 30px rgb(0 0 0 / 0.2); font-size: 0.875rem; pointer-events: none; transition: left 0.12s ease-out; animation: appear 0.12s ease-out; }
@@ -388,7 +400,6 @@ button.row:hover .track, .row[aria-expanded="true"] .track { background: var(--l
 .stairs em { position: absolute; left: -20%; right: -20%; padding-bottom: 0.15rem; color: var(--muted); font-size: 0.75rem; font-style: normal; font-weight: 600; letter-spacing: -0.02em; }
 .stairs em.bad { color: var(--bad); }
 .stairs small { position: absolute; top: calc(100% + 0.3rem); left: 50%; translate: -50% 0; font-size: 0.78rem; }
-.stairs .off { display: none; }
 
 /* Ajustes */
 .lines li { display: grid; grid-template-columns: 4.2rem minmax(0, 1fr) auto; gap: 0.75rem; padding: 0.55rem 0; border-bottom: 1px solid var(--line); }
