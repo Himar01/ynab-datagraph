@@ -29,6 +29,12 @@ export function DateFilter({ length, onLength, ...picker }: PickerProps & { leng
     setOpen(false);
     button.current!.focus({ preventScroll: true });
   };
+  const escape = (event: KeyboardEvent) => {
+    if (event.key !== 'Escape' || !open) return;
+    // Esc cierra solo lo de encima: el panel sigue abierto.
+    event.preventDefault();
+    close();
+  };
   useEffect(() => {
     if (!open) return;
     const outside = (event: Event) => {
@@ -40,7 +46,7 @@ export function DateFilter({ length, onLength, ...picker }: PickerProps & { leng
 
   return (
     <>
-      <div className="dates" ref={box} onKeyDown={(event) => event.key === 'Escape' && open && close()}>
+      <div className="dates" ref={box} onKeyDown={escape}>
         <div className="stepper">
           <button type="button" aria-label="Periodo anterior" disabled={period.from <= span.from} onClick={() => onChange(stepPeriod(period, -1, span, today))}>
             <Arrow back />

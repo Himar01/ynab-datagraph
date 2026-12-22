@@ -1,17 +1,27 @@
 import { useMemo, useState } from 'react';
 
+import type { Settings } from '../../server/settings.ts';
 import type { OverviewResponse } from '../api.ts';
 import { netWorth, totals } from '../calc.ts';
 import { Chart } from '../Chart.tsx';
 import { longDate, longMonth, plural, slotShort } from '../format.ts';
 import type { Money } from '../format.ts';
 import { ageOption, netWorthOption } from '../options.ts';
-import { ChartOrTable, Legend } from '../parts.tsx';
+import { ChartOrTable, HiddenNote, Rows, Title, WithShare, markOf } from '../parts.tsx';
 import type { SectionProps } from '../parts.tsx';
 import { monthSlots } from '../period.ts';
 import { Segmented } from '../pieces.tsx';
+import { WORTH_TABS } from '../state.ts';
+import type { View } from '../state.ts';
 import { useTheme } from '../theme.ts';
-import { go } from '../useView.ts';
+import { go, linkTo, openDetail } from '../useView.ts';
+import { Cell, datesOf } from './Gastos.tsx';
+import { Progreso } from './Progreso.tsx';
+
+const TAB_NAMES: Record<(typeof WORTH_TABS)[number], string> = { '': 'Cuentas', cat: 'Categorías' };
+
+export const worthTabs = (view: View) =>
+  WORTH_TABS.map((tab) => ({ name: TAB_NAMES[tab], href: linkTo(view, { v: '', off: [], tab }), current: view.tab === tab }));
 
 const ACCOUNT_TYPES: Record<string, string> = {
   checking: 'Corriente',
@@ -29,7 +39,14 @@ const ACCOUNT_TYPES: Record<string, string> = {
   otherDebt: 'Otra deuda',
 };
 
-export function Patrimonio(props: SectionProps & { overview: OverviewResponse }) {
+interface Props extends SectionProps {
+  overview: OverviewResponse;
+  onSave: (settings: Settings) => Promise<string | null>;
+}
+
+export const Patrimonio = (props: Props) => (props.view.tab === 'cat' ? <Progreso {...props} /> : <Cuentas {...props} />);
+
+function Cuentas(props: Props) {
   const { model, view, money, overview } = props;
   // El futuro no tiene saldo.
   const slots = useMemo(() => props.slots.filter((slot) => slot.from <= model.today), [props.slots, model]);
@@ -40,7 +57,8 @@ export function Patrimonio(props: SectionProps & { overview: OverviewResponse })
   const visible = useMemo(() => accounts.filter((account) => !view.off.includes(account.id)), [accounts, view.off]);
   const total = useMemo(() => totals(visible, slots.length), [visible, slots]);
   const split = view.v === 'split';
-  const option = useMemo(() => netWorthOption(slots, visible, total, split, theme, money), [slots, visible, total, split, theme, money]);
+  const mark = useMemo(() => markOf(view, slots, ({ kind }) => (kind === 'worth' ? '' : null)), [view.det, view.dr, slots]);
+  const option = useMemo(() => netWorthOption(slots, visible, total, split, mark, theme, money), [slots, visible, total, split, mark, theme, money]);
 
   const last = (account: { values: number[] }): number => account.values.at(-1)!;
   const change = total.at(-1)! - total[0]!;
@@ -51,51 +69,66 @@ export function Patrimonio(props: SectionProps & { overview: OverviewResponse })
     .filter((account) => showEmpty || last(account) !== 0)
     .sort((a, b) => Number(last(a) < 0) - Number(last(b) < 0) || Math.abs(last(b)) - Math.abs(last(a)));
   const firstOwed = listed.findIndex((account) => last(account) < 0);
+  const amounts = visible.map(last);
   const inTable = visible.filter((account) => account.values.some((value) => value !== 0));
 
   return (
     <>
-      <h1>
+      <Title
+        note={
+          <>
+            {slots.length > 1 && (change === 0 ? `Igual que ${since}.` : `${money.short(Math.abs(change))} ${change > 0 ? 'más' : 'menos'} que ${since}.`)}
+            {view.xc.length > 0 && ' El filtro de categorías no afecta al patrimonio.'}
+          </>
+        }
+      >
         {slots.at(-1)!.to >= model.today ? 'Tienes' : 'Tenías'} {money.short(total.at(-1)!)}
-      </h1>
-      <p className="muted lead-small">
-        {slots.length > 1 && (change === 0 ? `Igual que ${since}.` : `${money.short(Math.abs(change))} ${change > 0 ? 'más' : 'menos'} que ${since}.`)}
-        {view.xc.length > 0 && ' El filtro de categorías no afecta al patrimonio.'}
-      </p>
+      </Title>
+      <div className="controls">
+        <Segmented
+          label="Mostrar"
+          options={[{ value: '', text: 'Total' }, { value: 'split', text: 'Tengo y debo' }]}
+          value={split ? 'split' : ''}
+          onChange={(v) => go({ v })}
+        />
+      </div>
       <div className="split">
         <ChartOrTable
           id="patrimonio"
           view={view}
-          chart={<Chart label={`Patrimonio al final de cada ${byDay ? 'día' : 'mes'}`} option={option} />}
+          chart={
+            <Chart
+              label={`Patrimonio al final de cada ${byDay ? 'día' : 'mes'}`}
+              option={option}
+              onClick={({ index }) => openDetail([{ kind: 'worth', id: '' }], datesOf(slots[index]!))}
+            />
+          }
           head={[byDay ? 'Día' : 'Mes', ...inTable.map((account) => account.name), 'Total']}
           rows={slots
-            .map((slot, index) => [slotShort(slot), ...inTable.map((account) => money.full(account.values[index]!)), money.full(total[index]!)])
+            .map((slot, index) => [slotShort(slot), ...inTable.map((account) => money.full(account.values[index]!)), <Cell level={{ kind: 'worth', id: '' }} scope={datesOf(slot)}>{money.full(total[index]!)}</Cell>])
             .reverse()}
         >
-          <Segmented
-            label="Mostrar"
-            options={[{ value: '', text: 'Total' }, { value: 'split', text: 'Tengo y debo' }]}
-            value={split ? 'split' : ''}
-            onChange={(v) => go({ v })}
-          />
+          <p className="muted">Pulsa un {byDay ? 'día' : 'mes'} para ver qué había en cada cuenta.</p>
         </ChartOrTable>
         <div>
           <h2>¿Dónde está mi dinero?</h2>
-          <Legend
-            bars
-            money={money}
+          <Rows
+            view={view}
             off={view.off}
             items={listed.map((account, index) => ({
               id: account.id,
               name: account.name,
               heading: firstOwed < 0 ? undefined : index === firstOwed ? 'Lo que debes' : index === 0 ? 'Lo que tienes' : undefined,
-              detail: `${ACCOUNT_TYPES[account.type] ?? account.type}${account.onBudget ? '' : ', fuera del presupuesto'}`,
-              color: theme.series[0]!,
+              note: `${ACCOUNT_TYPES[account.type] ?? account.type}${account.onBudget ? '' : ', fuera del presupuesto'}`,
+              color: last(account) < 0 ? 'var(--bad)' : theme.series[0]!,
               amount: last(account),
+              level: { kind: 'account', id: account.id },
+              value: view.off.includes(account.id) ? money.short(last(account)) : <WithShare amount={last(account)} amounts={amounts} money={money} />,
             }))}
           />
+          <HiddenNote amounts={accounts.map((account) => ({ id: account.id, amount: last(account) }))} off={view.off} money={money} />
           {empty > 0 && (
-            <button type="button" className="link" onClick={() => setShowEmpty(!showEmpty)}>
+            <button type="button" className="link more" onClick={() => setShowEmpty(!showEmpty)}>
               {showEmpty ? 'Ocultar las cuentas a cero' : `Ver ${plural(empty, 'cuenta a cero', 'cuentas a cero')}`}
             </button>
           )}

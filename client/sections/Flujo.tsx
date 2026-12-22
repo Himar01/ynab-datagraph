@@ -1,21 +1,20 @@
 import { useMemo, useState } from 'react';
 
-import { ROOT, breakdown, moneyPath, monthFlow, rowsBy, savingsRate, spendingIn, sum, toggle } from '../calc.ts';
+import { NONE, ROOT, breakdown, moneyPath, monthFlow, rowsBy, savingsRate, spendingIn, sum, toggle } from '../calc.ts';
 import type { Flow, TableRow } from '../calc.ts';
 import { Chart } from '../Chart.tsx';
 import { inPeriodText, percent, slotShort } from '../format.ts';
 import { incomeOption, pathOption, rateOption } from '../options.ts';
-import { Card, ChartOrTable, CutNote, groupPath } from '../parts.tsx';
+import type { Level } from '../detail.ts';
+import { Card, ChartOrTable, CutNote, Title, markOf, openLevel } from '../parts.tsx';
 import type { SectionProps } from '../parts.tsx';
 import { monthSlots, monthsIn } from '../period.ts';
 import type { Slot } from '../period.ts';
 import { Arrow } from '../pieces.tsx';
-import { LOCAL, samePeriodAs, withPeriod } from '../state.ts';
-import type { View } from '../state.ts';
 import { colorOf, useNarrow, useTheme } from '../theme.ts';
-import { go, linkTo } from '../useView.ts';
-import { Aside } from './Gastos.tsx';
-import { IncomeKey, movementsIn } from './Resumen.tsx';
+import { isOpen, openDetail } from '../useView.ts';
+import { Aside, Cell, datesOf } from './Gastos.tsx';
+import { IncomeKey, flowLevel, flowMark } from './Resumen.tsx';
 
 const idsOf = (slots: Slot[]): string[] => slots.map((slot) => slot.id);
 
@@ -33,23 +32,28 @@ export function Flujo(props: SectionProps) {
     const { income: earned, spending: spent } = monthFlow(inside, idsOf(months));
     return earned.map((amount, index) => savingsRate(amount, spent[index]!));
   }, [inside, months]);
-  const pairs = useMemo(() => incomeOption(slots, flow, theme, money), [slots, flow, theme, money]);
-  const saved = useMemo(() => rateOption(months, monthly, overall, theme, money), [months, monthly, overall, theme, money]);
+  const mark = useMemo(() => markOf(view, slots, flowMark), [view.det, view.dr, slots]);
+  const savedMark = useMemo(() => markOf(view, months, ({ kind }) => (kind === 'net' ? '' : null)), [view.det, view.dr, months]);
+  const pairs = useMemo(() => incomeOption(slots, flow, mark, theme, money), [slots, flow, mark, theme, money]);
+  const saved = useMemo(() => rateOption(months, monthly, overall, savedMark, theme, money), [months, monthly, overall, savedMark, theme, money]);
 
   return (
     <>
-      <h1>
+      <Title
+        note={
+          <>
+            {capital(inPeriodText(period))}: {money.short(income)} de ingresos y {money.short(spending)} de gasto.{' '}
+            {income >= spending ? `Quedan ${money.short(income - spending)}.` : `Faltan ${money.short(spending - income)}.`}
+            <CutNote slots={slots} />
+          </>
+        }
+      >
         {income <= 0
           ? 'No hay ingresos en este periodo'
           : spending > income
             ? 'Has gastado más de lo que has ingresado'
             : `Has gastado el ${percent(spending / income)} de lo que has ingresado`}
-      </h1>
-      <p className="muted lead-small">
-        {capital(inPeriodText(period))}: {money.short(income)} de ingresos y {money.short(spending)} de gasto.{' '}
-        {income >= spending ? `Quedan ${money.short(income - spending)}.` : `Faltan ${money.short(spending - income)}.`}
-        <CutNote slots={slots} />
-      </p>
+      </Title>
 
       <div className="cards">
         <Card title="¿Gasto menos de lo que gano?">
@@ -60,7 +64,7 @@ export function Flujo(props: SectionProps) {
               <Chart
                 label={`Ingresos y gastos de cada ${byDay ? 'día' : 'mes'}`}
                 option={pairs}
-                onClick={({ dataIndex, seriesId }) => go(movementsIn(model, slots[dataIndex]!, seriesId))}
+                onClick={({ index, series }) => openDetail([flowLevel(series)], datesOf(slots[index]!))}
               />
             }
             head={[byDay ? 'Día' : 'Mes', 'Ingresos', 'Gastos', 'Resultado']}
@@ -78,7 +82,13 @@ export function Flujo(props: SectionProps) {
             <ChartOrTable
               id="ahorro"
               view={view}
-              chart={<Chart label="Parte de los ingresos que no se gasta cada mes" option={saved} />}
+              chart={
+                <Chart
+                  label="Parte de los ingresos que no se gasta cada mes"
+                  option={saved}
+                  onClick={({ index }) => openDetail([{ kind: 'net', id: '' }], datesOf(months[index]!))}
+                />
+              }
               head={['Mes', 'Ahorrado']}
               rows={months.map((slot, index) => [slotShort(slot), monthly[index] === null ? 'Sin ingresos' : percent(monthly[index]!)]).reverse()}
             >
@@ -108,9 +118,11 @@ function MoneyPath({ model, view, money, inside, period }: SectionProps) {
       ['left', theme.series[2]!] as const,
     ]);
   }, [model, inside, period, theme]);
-  const option = useMemo(() => pathOption(path, colors, narrow, theme, money), [path, colors, narrow, theme, money]);
-  const groupView = (id: string): Partial<View> => ({ ...LOCAL, ...samePeriodAs(view), s: 'gastos', ...groupPath(id) });
   const isGroup = (id: string): boolean => model.groups.some((group) => group.id === id);
+  const levelOf = (id: string): Level => (isGroup(id) ? { kind: 'group', id } : { kind: id === 'income' ? 'in' : 'net', id: '' });
+  const { level, scope } = openLevel(view);
+  const chosen = scope !== null || level === null ? '' : level.kind === 'group' ? level.id : level.kind === 'in' ? 'income' : '';
+  const option = useMemo(() => pathOption(path, colors, chosen, narrow, theme, money), [path, colors, chosen, narrow, theme, money]);
 
   return (
     <div className="wide-card">
@@ -127,15 +139,15 @@ function MoneyPath({ model, view, money, inside, period }: SectionProps) {
                 option={option}
                 height={Math.max(300, path.to.length * 62)}
                 onClick={({ data }) => {
-                  const { name, target } = typeof data === 'object' && data ? data : {};
-                  const group = (target ?? name ?? '').replace('to:', '');
-                  if (isGroup(group)) go(groupView(group));
+                  // Un tramo va de un lado al centro o del centro al otro lado.
+                  const end = data?.target?.startsWith('to:') ? data.target : (data?.source ?? data?.name ?? '');
+                  openDetail([levelOf(end.replace(/^(from|to):/, ''))]);
                 }}
               />
             }
             head={['Destino', 'Importe', 'Parte']}
             rows={path.to.map((item) => [
-              isGroup(item.id) ? <a href={linkTo(view, groupView(item.id))}>{item.name}</a> : item.name,
+              <Cell level={levelOf(item.id)}>{item.name}</Cell>,
               money.full(item.amount),
               percent(item.amount / path.total),
             ])}
@@ -174,21 +186,27 @@ function MonthTable({ model, view, money, inside, period }: SectionProps) {
   // Los meses sin terminar o cortados no entran en la media.
   const isComplete = (slot: Slot): boolean => !slot.cut && slot.to < model.today;
   const complete = slots.filter(isComplete).length;
-  const cells = (values: number[], href?: Partial<View>) => (
+  const cells = (values: number[], level: Level | null) => (
     <>
       <td>{complete > 0 && money.short(Math.round(sum(values.filter((_, index) => isComplete(slots[index]!))) / complete))}</td>
       <td>{money.short(sum(values))}</td>
       {values.map((value, index) => (
         <td key={index}>
-          {href && value !== 0 ? <a href={linkTo(view, { ...LOCAL, ...withPeriod(slots[index]!, model.span), s: 'movimientos', ...href })}>{money.short(value)}</a> : money.short(value)}
+          {value === 0 || level === null ? (
+            money.short(value)
+          ) : (
+            <button type="button" className="cell" aria-expanded={isOpen(view, [level], datesOf(slots[index]!))} onClick={() => openDetail([level], datesOf(slots[index]!))}>
+              {money.short(value)}
+            </button>
+          )}
         </td>
       ))}
     </>
   );
-  const line = (row: TableRow, href: Partial<View>, key: string) => (
+  const line = (row: TableRow, level: Level, key: string) => (
     <tr key={key} className="inner">
       <th scope="row">{row.name}</th>
-      {cells(row.values, href)}
+      {cells(row.values, level)}
     </tr>
   );
   const opener = (id: string, name: string) => (
@@ -202,16 +220,16 @@ function MonthTable({ model, view, money, inside, period }: SectionProps) {
     list.flatMap((group) => [
       <tr key={group.id}>
         {opener(group.id, group.name)}
-        {cells(group.values, groupPath(group.id))}
+        {cells(group.values, { kind: 'group', id: group.id })}
       </tr>,
-      ...(open.includes(group.id) ? group.inner.map((row) => line(row, { g: group.id, c: row.id }, `${group.id} ${row.id}`)) : []),
+      ...(open.includes(group.id) ? group.inner.map((row) => line(row, group.id === NONE ? { kind: 'group', id: NONE } : { kind: 'category', id: row.id }, `${group.id} ${row.id}`)) : []),
     ]);
 
   return (
     <section className="card month-table">
       <h2>Mes a mes</h2>
       <p className="muted">
-        Pulsa un nombre para desplegarlo y un importe para ver sus movimientos.{complete < slots.length && ' La media solo cuenta meses completos.'}
+        Pulsa un nombre para desplegarlo y un importe para ver su detalle.{complete < slots.length && ' La media solo cuenta meses completos.'}
       </p>
       <div className="table" tabIndex={0} role="region" aria-label="Ingresos y gastos mes a mes">
         <table>
@@ -224,12 +242,12 @@ function MonthTable({ model, view, money, inside, period }: SectionProps) {
             </tr>
           </thead>
           <tbody>
-            <tr className="strong">{opener('in', 'Ingresos')}{cells(rows.totals.income, { k: 'in' })}</tr>
-            {open.includes('in') && rows.income.map((row) => line(row, { k: 'in', p: row.id }, `in ${row.id}`))}
-            <tr className="strong"><th scope="row">Gastos</th>{cells(rows.totals.spending, { k: 'out' })}</tr>
+            <tr className="strong">{opener('in', 'Ingresos')}{cells(rows.totals.income, { kind: 'in', id: '' })}</tr>
+            {open.includes('in') && rows.income.map((row) => line(row, { kind: 'payer', id: row.id }, `in ${row.id}`))}
+            <tr className="strong"><th scope="row">Gastos</th>{cells(rows.totals.spending, { kind: 'out', id: '' })}</tr>
             {groups(rows.spending)}
-            <tr className="strong"><th scope="row">Ahorrado</th>{cells(rows.totals.net)}</tr>
-            {rows.aside.length > 0 && <tr className="strong"><th scope="row">Aparte del gasto</th>{cells(rows.totals.aside)}</tr>}
+            <tr className="strong"><th scope="row">Ahorrado</th>{cells(rows.totals.net, { kind: 'net', id: '' })}</tr>
+            {rows.aside.length > 0 && <tr className="strong"><th scope="row">Aparte del gasto</th>{cells(rows.totals.aside, null)}</tr>}
             {groups(rows.aside)}
           </tbody>
         </table>

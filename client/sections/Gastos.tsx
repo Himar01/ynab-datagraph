@@ -1,31 +1,33 @@
 import { useMemo } from 'react';
 
 import {
-  OTHER, asideGroups, breakdown, classesOf, comparePeriods, dailySpending, lastComparableDay, nameOf, planOf, shareOf, spendingIn, sum, sumBySlot,
-  usedShare,
+  OTHER, PALETTE_SIZE, asideGroups, breakdown, classesOf, comparePeriods, dailySpending, lastComparableDay, nameOf, planOf, shareOf,
+  spendingIn, sum, sumBySlot, usedShare,
 } from '../calc.ts';
-import type { By, Flow, PlanRow } from '../calc.ts';
+import type { Breakdown, By, Path, PlanRow } from '../calc.ts';
 import { Chart } from '../Chart.tsx';
-import { inPeriodText, longMonth, monthName, ofPeriod, percent, periodText, plural, shortDate, slotShort } from '../format.ts';
+import { othersId } from '../detail.ts';
+import type { Level } from '../detail.ts';
+import { inPeriodText, longDate, longMonth, ofPeriod, percent, periodText, plural, shortDate, slotShort } from '../format.ts';
 import type { Money } from '../format.ts';
 import { donutOption, mosaicOption, spendingOption } from '../options.ts';
 import type { Slice } from '../options.ts';
-import { BY_NAMES, Bars, Card, Change, ChartOrTable, CutNote, Legend, Trail, enter, groupPath, pathOf } from '../parts.tsx';
-import type { SectionProps } from '../parts.tsx';
-import { comparison, monthsIn } from '../period.ts';
-import type { Slot } from '../period.ts';
+import { BY_NAMES, Card, Change, ChartOrTable, CutNote, HiddenNote, Lines, Rows, Title, Trail, WithShare, markOf, pathOf } from '../parts.tsx';
+import type { RowItem, SectionProps } from '../parts.tsx';
+import { comparison, monthsIn, wholeMonths } from '../period.ts';
+import type { Period } from '../period.ts';
 import { Segmented, Select } from '../pieces.tsx';
-import { LOCAL, SPENDING_TABS, samePeriodAs, withPeriod } from '../state.ts';
+import { LOCAL, SPENDING_TABS, samePeriodAs } from '../state.ts';
 import type { View } from '../state.ts';
 import { colorOf, useTheme } from '../theme.ts';
-import { go, linkTo } from '../useView.ts';
-import { MovementTable } from './Movimientos.tsx';
+import type { Theme } from '../theme.ts';
+import { go, isOpen, linkTo, openDetail } from '../useView.ts';
 
 const TAB_NAMES: Record<(typeof SPENDING_TABS)[number], string> = { '': 'Distribución', evo: 'Evolución', comp: 'Comparar', cal: 'Calendario', plan: 'Plan' };
 
-// El nivel y el desglose se conservan al cambiar de pestaña; lo quitado con la leyenda, no.
+// El nivel y el desglose se conservan al cambiar de pestaña; lo quitado de la lista, no.
 export const spendingTabs = (view: View) =>
-  SPENDING_TABS.map((tab) => ({ name: TAB_NAMES[tab], href: linkTo(view, { v: '', d: 0, o: 0, off: [], tab }), current: view.tab === tab }));
+  SPENDING_TABS.map((tab) => ({ name: TAB_NAMES[tab], href: linkTo(view, { v: '', o: 0, off: [], tab }), current: view.tab === tab }));
 
 const PANELS = { '': Distribution, evo: Evolution, comp: Comparison, cal: Calendar, plan: Plan };
 
@@ -34,10 +36,17 @@ export function Gastos(props: SectionProps) {
   return <Panel {...props} />;
 }
 
-// El calendario y el plan son de un solo mes: con más fechas elegidas, enseñan el último.
-const OneMonth = ({ period }: SectionProps) => (monthsIn(period).length > 1 ? <> Es el último mes de las fechas elegidas.</> : null);
+// ---------- Nivel y desglose ----------
 
-function useLevel({ model, view }: SectionProps) {
+interface Place {
+  choices: By[];
+  by: By;
+  path: Path;
+  // Nombre de lo que está en grande. `null` si es todo el gasto.
+  place: string | null;
+}
+
+export function levelIn({ model, view }: Pick<SectionProps, 'model' | 'view'>): Place {
   // La primera opción es la de partida.
   const choices: By[] =
     view.c !== ''
@@ -47,67 +56,114 @@ function useLevel({ model, view }: SectionProps) {
         : view.l === '' && classesOf(model).length > 0
           ? ['group', 'class', 'category', 'payee']
           : ['group', 'category', 'payee'];
-  const by = choices.find((choice) => choice === view.by) ?? choices[0]!;
-  const path = useMemo(() => ({ ...pathOf(view), payee: '' }), [view.l, view.g, view.c]);
-  const place =
-    view.c !== '' ? nameOf(model, 'category', view.c) : view.g !== '' ? nameOf(model, 'group', view.g) : view.l !== '' ? nameOf(model, 'class', view.l) : null;
-  return { choices, by, path, place };
+  return {
+    choices,
+    by: choices.find((choice) => choice === view.by) ?? choices[0]!,
+    path: { ...pathOf(view), payee: '' },
+    place: view.c !== '' ? nameOf(model, 'category', view.c) : view.g !== '' ? nameOf(model, 'group', view.g) : view.l !== '' ? nameOf(model, 'class', view.l) : null,
+  };
 }
 
-const BySelect = ({ choices, by }: { choices: By[]; by: By }) =>
+const useLevel = ({ model, view }: SectionProps): Place => useMemo(() => levelIn({ model, view }), [model, view.l, view.g, view.c, view.by]);
+
+// En las barras y en el mosaico cada elemento lleva su nombre: caben más que colores hay en la paleta.
+const NAMED_ITEMS = 20;
+export const itemsPerPage = (view: View): number => (view.tab === 'evo' || view.v === 'donut' ? PALETTE_SIZE : NAMED_ITEMS);
+
+// Lo que se dibuja en Distribución y en Evolución.
+export function chartSeries({ model, view, inside, period, slots }: SectionProps): Breakdown {
+  const { path, by } = levelIn({ model, view });
+  const ids = view.tab === 'evo' ? slots.map((slot) => slot.id) : monthsIn(period);
+  return breakdown(model, inside, path, by, ids, view.o, itemsPerPage(view));
+}
+
+function useSeries(props: SectionProps) {
+  const { model, view, inside, period, slots } = props;
+  return useMemo(() => chartSeries(props), [model, inside, period, slots, view.l, view.g, view.c, view.by, view.o, view.tab, view.v]);
+}
+
+// Lo que se abre al pulsar un elemento del gráfico.
+const levelOf = (view: View, by: By, id: string): Level =>
+  id === OTHER ? { kind: 'other', id: othersId(by, (view.o + 1) * itemsPerPage(view)) } : { kind: by, id };
+
+const useMark = ({ view, slots }: SectionProps, by: By) =>
+  useMemo(
+    () => markOf(view, slots, ({ kind, id }) => (kind === 'other' ? OTHER : kind === by ? id : kind === 'out' ? '' : null)),
+    [view.det, view.dr, slots, by],
+  );
+
+const BySelect = ({ choices, by }: Place) =>
   choices.length > 1 && (
     <Select
       label="Ver por"
       value={by}
       options={choices.map((value) => ({ value, text: BY_NAMES[value] }))}
-      onChange={(value) => go({ by: value === choices[0] ? '' : value, o: 0, off: [] })}
+      onChange={(value) => go({ by: value === choices[0] ? '' : value, o: 0, off: [], det: '', dr: '' })}
     />
   );
 
 const NOTHING_LEFT = <p className="empty">Has quitado todos los elementos. Devuelve alguno desde la lista.</p>;
 
+// El calendario y el plan son de un solo mes: con más fechas elegidas, enseñan el último.
+const OneMonth = ({ period }: SectionProps) => (monthsIn(period).length > 1 ? <> Es el último mes de las fechas elegidas.</> : null);
+
+const EmptyNote = ({ empty }: { empty: number }) =>
+  empty > 0 && <p className="muted">{plural(empty, 'elemento sin gasto, oculto.', 'elementos sin gasto, ocultos.')}</p>;
+
+const AllMovements = ({ view, place }: { view: View; place: string | null }) => (
+  <p>
+    <a href={linkTo(view, { ...LOCAL, ...samePeriodAs(view), l: view.l, g: view.g, c: view.c, s: 'movimientos', k: 'out' })}>
+      Buscar en los movimientos{place ? ` de ${place}` : ''}
+    </a>
+  </p>
+);
+
 // ---------- Distribución ----------
 
-// En las barras y en el mosaico cada elemento lleva su nombre: caben más que colores hay en la paleta.
-const NAMED_ITEMS = 20;
+const BIGGEST = 9;
 
 function Distribution(props: SectionProps) {
   const { model, view, money, inside, period } = props;
   const theme = useTheme();
-  const { choices, by, path, place } = useLevel(props);
-  const months = useMemo(() => monthsIn(period), [period]);
-  const form = view.v === 'donut' || view.v === 'map' ? view.v : '';
-  const { series, empty } = useMemo(
-    () => breakdown(model, inside, path, by, months, view.o, form === 'donut' ? undefined : NAMED_ITEMS),
-    [model, inside, path, by, months, view.o, form],
-  );
-  const total = useMemo(() => sum(spendingIn(inside, path).map((flow) => flow.amount)), [inside, path]);
+  const level = useLevel(props);
+  const { by, path, place } = level;
+  const { series, empty } = useSeries(props);
+  const spending = useMemo(() => spendingIn(inside, path), [inside, path]);
+  const total = sum(spending.map((flow) => flow.amount));
+  const biggest = useMemo(() => [...spending].sort((a, b) => b.amount - a.amount).filter((flow) => flow.amount > 0), [spending]);
   const items = series.filter((item) => item.total > 0);
   const inFavor = series.filter((item) => item.total < 0);
   const visible = useMemo(() => items.filter((item) => !view.off.includes(item.id)), [series, view.off]);
+  const form = view.v === 'donut' || view.v === 'map' ? view.v : '';
+  const mark = useMark(props, by);
   const option = useMemo(() => {
     const slices: Slice[] = visible.map((item) => ({ id: item.id, name: item.name, color: item.color, amount: item.total }));
-    return form === 'map' ? mosaicOption(slices, theme, money) : donutOption(slices, theme, money);
-  }, [visible, form, theme, money]);
-  const link = (id: string): string => linkTo(view, enter(view, model, by, id));
+    const marked = mark && { ...mark, slots: null };
+    return form === 'map' ? mosaicOption(slices, marked, theme, money) : donutOption(slices, marked, theme, money);
+  }, [visible, form, mark, theme, money]);
   const amounts = visible.map((item) => item.total);
-  const share = (amount: number): string => percent(shareOf(amount, amounts) ?? 0);
+  const rows = (
+    <>
+      <Rows view={view} off={view.off} items={items.map((item) => seriesRow(item, amounts, theme, money, levelOf(view, by, item.id), view.off))} />
+      <HiddenNote amounts={items.map((item) => ({ id: item.id, amount: item.total }))} off={view.off} money={money} />
+      <EmptyNote empty={empty} />
+    </>
+  );
 
   return (
     <>
-      <h1>
-        {place ?? 'Has gastado'}{place && ':'} {money.short(total)}
-      </h1>
-      <p className="muted lead-small">Gasto {ofPeriod(period)}.</p>
-      <div className="section-head">
+      <Title note={<>Gasto {ofPeriod(period)}.</>}>
+        {place ? `${place}:` : 'Has gastado'} {money.short(total)}
+      </Title>
+      <div className="controls">
         <Trail view={view} model={model} />
         <div className="choices">
-          <BySelect choices={choices} by={by} />
+          <BySelect {...level} />
           <Segmented
             label="Forma"
             options={[{ value: '', text: 'Barras' }, { value: 'donut', text: 'Anillo' }, { value: 'map', text: 'Mosaico' }]}
             value={form}
-            onChange={(v) => go({ v, o: 0, off: view.off.filter((id) => id !== OTHER) })}
+            onChange={(v) => go({ v, o: 0, off: view.off.filter((id) => id !== OTHER), ...(view.det.startsWith('other') && { det: '', dr: '' }) })}
           />
         </div>
       </div>
@@ -120,67 +176,30 @@ function Distribution(props: SectionProps) {
             id="reparto"
             view={view}
             chart={
-              visible.length === 0 ? (
+              form === '' ? (
+                rows
+              ) : visible.length === 0 ? (
                 NOTHING_LEFT
-              ) : form === '' ? (
-                <Bars
-                  items={visible.map((item) => ({
-                    id: item.id,
-                    name: item.name,
-                    amount: item.total,
-                    color: colorOf(theme, item.color),
-                    href: link(item.id),
-                    value: (
-                      <>
-                        {money.short(item.total)} <small>{share(item.total)}</small>
-                      </>
-                    ),
-                  }))}
-                />
               ) : (
                 <Chart
                   label={form === 'map' ? 'Mosaico con el reparto del gasto' : 'Anillo con el reparto del gasto'}
                   option={option}
-                  onClick={({ data }) => {
-                    const id = typeof data === 'object' ? data?.id : undefined;
-                    if (id) go(enter(view, model, by, id));
-                  }}
+                  onClick={({ data }) => data?.id && openDetail([levelOf(view, by, data.id)])}
                 />
               )
             }
             head={[BY_NAMES[by], 'Gasto', 'Parte']}
-            rows={visible.map((item) => [<a href={link(item.id)}>{item.name}</a>, money.full(item.total), share(item.total)])}
+            rows={visible.map((item) => [
+              <Cell level={levelOf(view, by, item.id)}>{item.name}</Cell>, money.full(item.total), percent(shareOf(item.total, amounts) ?? 0),
+            ])}
           >
-            <p className="muted">
-              {form === '' ? (
-                'Pulsa un elemento para entrar en él.'
-              ) : (
-                <>
-                  <span className="with-mouse">Pulsa una parte para entrar en ella.</span>
-                  <span className="with-touch">Toca para ver el importe. Para entrar, usa la flecha de la lista.</span>
-                </>
-              )}
-            </p>
+            <p className="muted">Pulsa {form === '' ? 'un nombre' : 'una parte'} para ver su detalle.{form === '' && ' El cuadro de color lo quita.'}</p>
           </ChartOrTable>
           <div>
-            <Legend
-              money={money}
-              off={view.off}
-              items={items.map((item) => ({
-                id: item.id,
-                name: item.name,
-                color: colorOf(theme, item.color),
-                amount: item.total,
-                href: link(item.id),
-                hrefLabel: `Entrar en ${item.name}`,
-              }))}
-            />
-            {empty > 0 && <p className="muted">{plural(empty, 'elemento sin gasto, oculto.', 'elementos sin gasto, ocultos.')}</p>}
-            <p>
-              <a href={linkTo(view, { ...LOCAL, ...samePeriodAs(view), l: view.l, g: view.g, c: view.c, s: 'movimientos', k: 'out' })}>
-                Ver los movimientos{place ? ` de ${place}` : ''}
-              </a>
-            </p>
+            {form !== '' && rows}
+            <h2>Los gastos más grandes</h2>
+            <Lines key={view.l + view.g + view.c} list={biggest.slice(0, 100)} first={form === '' ? BIGGEST : 5} today={model.today} amount={(line) => money.full(line.amount)} />
+            <AllMovements view={view} place={place} />
           </div>
         </div>
       )}
@@ -189,13 +208,14 @@ function Distribution(props: SectionProps) {
         <div className="cards">
           {inFavor.length > 0 && (
             <Card title="Más entradas que gasto" note={`Reembolsos y devoluciones. No salen en el gráfico, pero restan: el gasto queda en ${money.short(total)}.`}>
-              <Bars
+              <Rows
+                view={view}
                 items={inFavor.map((item) => ({
                   id: item.id,
                   name: item.name,
                   amount: item.total,
                   color: 'var(--good)',
-                  href: link(item.id),
+                  level: levelOf(view, by, item.id),
                   value: <span className="good">+{money.short(0 - item.total)}</span>,
                 }))}
               />
@@ -208,20 +228,37 @@ function Distribution(props: SectionProps) {
   );
 }
 
+function seriesRow(item: Breakdown['series'][number], amounts: number[], theme: Theme, money: Money, level: Level, off: string[]): RowItem {
+  return {
+    id: item.id,
+    name: item.name,
+    amount: item.total,
+    color: colorOf(theme, item.color),
+    level,
+    value: off.includes(item.id) ? money.short(item.total) : <WithShare amount={item.total} amounts={amounts} money={money} />,
+  };
+}
+
+// Dato de una tabla que abre el panel.
+export const Cell = ({ level, scope, children }: { level: Level; scope?: Period; children: React.ReactNode }) => (
+  <button type="button" className="cell" onClick={() => openDetail([level], scope)}>{children}</button>
+);
+
 // Lo que se ha puesto aparte del gasto en los ajustes (AJU-1).
 export function Aside({ model, view, money, flows, period }: SectionProps) {
   const rows = asideGroups(model, flows, period);
   if (rows.length === 0) return null;
   return (
     <Card title="Aparte del gasto" note="No cuenta en los totales. El acumulado es desde el principio: en un préstamo, lo que falta por devolver.">
-      <Bars
+      <Rows
+        view={view}
         items={rows.map((row) => ({
           id: row.id,
           name: row.name,
           note: `Acumulado: ${money.short(row.ever)}`,
           amount: row.total,
           color: row.total < 0 ? 'var(--good)' : 'var(--muted)',
-          href: linkTo(view, { ...LOCAL, ...samePeriodAs(view), s: 'gastos', ...groupPath(row.id) }),
+          level: { kind: 'group', id: row.id },
           value: money.short(row.total),
         }))}
       />
@@ -237,38 +274,40 @@ export function Aside({ model, view, money, flows, period }: SectionProps) {
 function Evolution(props: SectionProps) {
   const { model, view, money, inside, slots, period } = props;
   const theme = useTheme();
-  const { choices, by, path, place } = useLevel(props);
+  const level = useLevel(props);
+  const { by, path, place } = level;
   const lines = view.v === 'lines';
   const share = view.pct === 1;
 
   const byDay = slots[0]!.id.length === 10;
-  const ids = useMemo(() => slots.map((slot) => slot.id), [slots]);
-  const { series, empty } = useMemo(() => breakdown(model, inside, path, by, ids, view.o), [model, inside, path, by, ids, view.o]);
+  const { series, empty } = useSeries(props);
   const visible = useMemo(() => series.filter((item) => !view.off.includes(item.id)), [series, view.off]);
-  const option = useMemo(() => spendingOption(slots, visible, { lines, share }, theme, money), [slots, visible, lines, share, theme, money]);
-  const inPath = useMemo(() => sumBySlot(spendingIn(inside, path), ids), [inside, path, ids]);
+  const mark = useMark(props, by);
+  const option = useMemo(() => spendingOption(slots, visible, { lines, share }, mark, theme, money), [slots, visible, lines, share, mark, theme, money]);
+  const inPath = useMemo(() => sumBySlot(spendingIn(inside, path), slots.map((slot) => slot.id)), [inside, path, slots]);
+  const amounts = visible.map((item) => item.total);
 
   // Lo que no ha terminado, o está cortado por las fechas elegidas, no entra en la media.
   const complete = inPath.filter((_, index) => !slots[index]!.cut && (byDay ? slots[index]!.to <= model.today : slots[index]!.to < model.today));
 
-  const into = (id: string): Partial<View> => enter(view, model, by, id);
-  const movementsOf = (id: string, slot: Slot): Partial<View> => ({ ...into(id), s: 'movimientos', ...withPeriod(slot, model.span) });
-
   return (
     <>
-      <h1>
+      <Title
+        note={
+          <>
+            {complete.length > 0 &&
+              `${byDay ? `Media de ${plural(complete.length, 'día', 'días')}` : complete.length === 1 ? 'En el único mes completo' : `Media de los ${complete.length} meses completos`}. `}
+            En total, {money.short(sum(inPath))} {ofPeriod(period)}.<CutNote slots={slots} />
+          </>
+        }
+      >
         {place ? `${place}: ` : 'Gastas '}
         {complete.length > 0 ? `${money.short(Math.round(sum(complete) / complete.length))} al ${byDay ? 'día' : 'mes'}` : money.short(sum(inPath))}
-      </h1>
-      <p className="muted lead-small">
-        {complete.length > 0 &&
-          `${byDay ? `Media de ${plural(complete.length, 'día', 'días')}` : complete.length === 1 ? 'En el único mes completo' : `Media de los ${complete.length} meses completos`}. `}
-        En total, {money.short(sum(inPath))} {ofPeriod(period)}.<CutNote slots={slots} />
-      </p>
-      <div className="section-head">
+      </Title>
+      <div className="controls">
         <Trail view={view} model={model} />
         <div className="choices">
-          <BySelect choices={choices} by={by} />
+          <BySelect {...level} />
           <Segmented label="Forma" options={[{ value: '', text: 'Barras' }, { value: 'lines', text: 'Líneas' }]} value={lines ? 'lines' : ''} onChange={(v) => go({ v })} />
           <Segmented
             label="Medida"
@@ -293,55 +332,32 @@ function Evolution(props: SectionProps) {
                 <Chart
                   label={`${lines ? 'Líneas' : 'Barras apiladas'} con el gasto de cada ${byDay ? 'día' : 'mes'}`}
                   option={option}
-                  onClick={({ dataIndex, seriesId }) =>
-                    go(by === 'payee' && seriesId !== OTHER && dataIndex !== undefined ? movementsOf(seriesId, slots[dataIndex]!) : into(seriesId))
-                  }
+                  onClick={({ index, series: id }) => openDetail([id === '' ? { kind: 'out', id: '' } : levelOf(view, by, id)], datesOf(slots[index]!))}
                 />
               )
             }
             head={[byDay ? 'Día' : 'Mes', ...visible.map((item) => item.name), 'Total']}
             rows={slots
               .map((slot, index) => {
-                const amounts = visible.map((item) => item.values[index]!);
-                const text = (amount: number): string => (share ? percent(shareOf(amount, amounts) ?? 0) : money.full(amount));
+                const values = visible.map((item) => item.values[index]!);
+                const text = (amount: number): string => (share ? percent(shareOf(amount, values) ?? 0) : money.full(amount));
                 return [
                   slotShort(slot),
                   ...visible.map((item, position) =>
-                    item.id === OTHER || amounts[position] === 0 ? (
-                      text(amounts[position]!)
-                    ) : (
-                      <a href={linkTo(view, movementsOf(item.id, slot))}>{text(amounts[position]!)}</a>
-                    ),
+                    values[position] === 0 ? text(0) : <Cell level={levelOf(view, by, item.id)} scope={datesOf(slot)}>{text(values[position]!)}</Cell>,
                   ),
-                  money.full(sum(amounts)),
+                  money.full(sum(values)),
                 ];
               })
               .reverse()}
           >
-            <p className="muted">
-              <span className="with-mouse">Pulsa un dato para entrar.</span>
-              <span className="with-touch">Toca para ver el importe. Para entrar, usa la flecha de la lista.</span>
-            </p>
+            <p className="muted">Pulsa un color para ver su detalle, o la columna para verla entera.</p>
           </ChartOrTable>
           <div>
-            <Legend
-              money={money}
-              off={view.off}
-              items={series.map((item) => ({
-                id: item.id,
-                name: item.name,
-                color: colorOf(theme, item.color),
-                amount: item.total,
-                href: linkTo(view, into(item.id)),
-                hrefLabel: by === 'payee' && item.id !== OTHER ? `Ver los movimientos de ${item.name}` : `Entrar en ${item.name}`,
-              }))}
-            />
-            {empty > 0 && <p className="muted">{plural(empty, 'elemento sin gasto, oculto.', 'elementos sin gasto, ocultos.')}</p>}
-            <p>
-              <a href={linkTo(view, { ...LOCAL, ...samePeriodAs(view), l: view.l, g: view.g, c: view.c, s: 'movimientos', k: 'out' })}>
-                Ver los movimientos{place ? ` de ${place}` : ''}
-              </a>
-            </p>
+            <Rows view={view} off={view.off} items={series.map((item) => seriesRow(item, amounts, theme, money, levelOf(view, by, item.id), view.off))} />
+            <HiddenNote amounts={series.map((item) => ({ id: item.id, amount: item.total }))} off={view.off} money={money} />
+            <EmptyNote empty={empty} />
+            <AllMovements view={view} place={place} />
           </div>
         </div>
       )}
@@ -349,39 +365,40 @@ function Evolution(props: SectionProps) {
   );
 }
 
+export const datesOf = ({ from, to }: Period): Period => ({ from, to });
+
 // ---------- Comparar ----------
 
 function Comparison(props: SectionProps) {
   const { model, view, money, flows, period } = props;
-  const { choices, by, path, place } = useLevel(props);
+  const level = useLevel(props);
+  const { by, path, place } = level;
   const compared = useMemo(() => comparison(period, view.cmp, model.span, model.today), [period, view.cmp, model]);
   const rows = useMemo(() => (compared ? comparePeriods(model, flows, path, by, compared.now, compared.before) : []), [model, flows, path, by, compared]);
   const now = sum(rows.map((row) => row.now));
   const before = sum(rows.map((row) => row.before));
   const verb = compared?.ongoing ? 'Llevas gastado' : 'Gastaste';
-  const link = (id: string): string => linkTo(view, enter(view, model, by, id));
 
   return (
     <>
-      <h1>
+      <Title
+        note={
+          compared === null
+            ? `No hay datos de ${view.cmp === 'year' ? 'las mismas fechas del año pasado' : 'un periodo anterior igual de largo'}. Elige unas fechas más recientes o más cortas.`
+            : `${money.short(now)} ${inPeriodText(period)}, frente a ${money.short(before)}${compared.ongoing ? ` hasta el ${shortDate(compared.before.to)}` : ''}.`
+        }
+      >
         {place && `${place}: `}
         {compared === null
           ? place ? 'sin comparación' : 'Sin comparación'
           : now === before
             ? `${place ? verb.toLowerCase() : verb} lo mismo que ${inPeriodText(compared.other)}`
             : `${place ? '' : `${verb} `}${money.short(Math.abs(now - before))} ${now > before ? 'más' : 'menos'} que ${inPeriodText(compared.other)}`}
-      </h1>
-      <p className="muted lead-small">
-        {compared === null
-          ? `No hay datos de ${view.cmp === 'year' ? 'las mismas fechas del año pasado' : 'un periodo anterior igual de largo'}. Elige unas fechas más recientes o más cortas.`
-          : `${money.short(now)} ${inPeriodText(period)}, frente a ${money.short(before)}. ${
-              compared.ongoing ? `Como no ha terminado, del otro periodo se cuenta hasta el ${shortDate(compared.before.to)}.` : ''
-            }`}
-      </p>
-      <div className="section-head">
+      </Title>
+      <div className="controls">
         <Trail view={view} model={model} />
         <div className="choices">
-          <BySelect choices={choices} by={by} />
+          <BySelect {...level} />
           <Segmented
             label="Comparar con"
             options={[{ value: '', text: 'Periodo anterior' }, { value: 'year', text: 'Año pasado' }]}
@@ -392,37 +409,59 @@ function Comparison(props: SectionProps) {
       </div>
       {compared && rows.length === 0 && <p>No hay gastos con estos filtros en ninguno de los dos periodos.</p>}
       {compared && rows.length > 0 && (
-        <ChartOrTable
-          id="comparar"
-          view={view}
-          chart={
-            <Bars
-              diverging
-              items={rows.map((row) => ({
-                id: row.id,
-                name: row.name,
-                note: `${money.short(row.before)} → ${money.short(row.now)}`,
-                amount: row.change,
-                color: row.change > 0 ? 'var(--bad)' : 'var(--good)',
-                href: link(row.id),
-                value: <Change amount={row.change} money={money} good={row.change <= 0} />,
-              }))}
+        <div className="split">
+          <ChartOrTable
+            id="comparar"
+            view={view}
+            chart={
+              <Rows
+                view={view}
+                items={rows.map((row) => ({
+                  id: row.id,
+                  name: row.name,
+                  note: `Antes, ${money.short(row.before)}`,
+                  amount: row.now,
+                  color: row.now < 0 ? 'var(--good)' : 'var(--data)',
+                  level: { kind: by, id: row.id },
+                  value: (
+                    <>
+                      {money.short(row.now)} <Change amount={row.change} money={money} good={row.change <= 0} />
+                    </>
+                  ),
+                }))}
+              />
+            }
+            head={[BY_NAMES[by], periodText(compared.other), periodText(period), 'Diferencia']}
+            rows={rows.map((row) => [<Cell level={{ kind: by, id: row.id }}>{row.name}</Cell>, money.full(row.before), money.full(row.now), money.full(row.change)])}
+          >
+            <p className="muted">De lo que más gastas ahora a lo que menos. La flecha dice cuánto ha cambiado.</p>
+          </ChartOrTable>
+          <div>
+            <h2>Los dos periodos</h2>
+            <Rows
+              view={view}
+              items={[
+                { id: 'now', name: capital(periodText(period)), amount: now, color: 'var(--data)', value: money.short(now) },
+                {
+                  id: 'before', name: capital(periodText(compared.other)), amount: before, color: 'var(--muted)', value: money.short(before),
+                  note: compared.ongoing && `Hasta el ${shortDate(compared.before.to)}`,
+                },
+              ]}
             />
-          }
-          head={[BY_NAMES[by], periodText(compared.other), periodText(period), 'Diferencia']}
-          rows={rows.map((row) => [<a href={link(row.id)}>{row.name}</a>, money.full(row.before), money.full(row.now), money.full(row.change)])}
-        >
-          <p className="muted">Arriba, lo que más sube; abajo, lo que más baja.</p>
-        </ChartOrTable>
+          </div>
+        </div>
       )}
     </>
   );
 }
 
+const capital = (text: string): string => text[0]!.toUpperCase() + text.slice(1);
+
 // ---------- Calendario ----------
 
 const WEEK = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
 const WEEK_LETTERS = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
+const TOP_DAYS = 6;
 
 function Calendar(props: SectionProps) {
   const { model, view, money, flows, month } = props;
@@ -432,21 +471,27 @@ function Calendar(props: SectionProps) {
   const [year, number] = month.split('-').map(Number) as [number, number];
   // Lunes es 0.
   const start = (new Date(Date.UTC(year, number - 1, 1)).getUTCDay() + 6) % 7;
-  const until = lastComparableDay(model, month);
-  const passed = Math.min(until, days.length);
+  const passed = Math.min(lastComparableDay(model, month), days.length);
   const withSpending = days.filter((amount) => amount > 0).length;
-  const chosen = view.d > 0 && view.d <= passed ? view.d : 0;
-  const list: Flow[] = chosen
-    ? spendingIn(flows, path).filter((flow) => flow.month === month && flow.day === chosen).sort((a, b) => b.amount - a.amount)
-    : [];
+  const dayOf = (index: number): Period => {
+    const day = `${month}-${String(index + 1).padStart(2, '0')}`;
+    return { from: day, to: day };
+  };
+  const all: Level = { kind: 'out', id: '' };
+  const top = days.map((amount, index) => ({ amount, index })).filter((day) => day.amount > 0).sort((a, b) => b.amount - a.amount).slice(0, TOP_DAYS);
 
   return (
     <>
-      <h1>{place ? `${place} en ` : 'Gastos de '}{longMonth(month)}, día a día</h1>
-      <p className="muted lead-small">
-        {money.short(sum(days))} en total. {plural(withSpending, 'día con gasto', 'días con gasto')} y {passed - withSpending} sin gasto.<OneMonth {...props} />
-      </p>
-      <div className="section-head">
+      <Title
+        note={
+          <>
+            {money.short(sum(days))} en total. {plural(withSpending, 'día con gasto', 'días con gasto')} y {passed - withSpending} sin gasto.<OneMonth {...props} />
+          </>
+        }
+      >
+        {place ? `${place} en ` : 'Gastos de '}{longMonth(month)}, día a día
+      </Title>
+      <div className="controls">
         <Trail view={view} model={model} />
       </div>
       <div className="split">
@@ -472,9 +517,9 @@ function Calendar(props: SectionProps) {
                       background: `color-mix(in srgb, var(--data) ${level}%, var(--soft))`,
                     }}
                     disabled={day > passed}
-                    aria-pressed={chosen === day}
+                    aria-pressed={isOpen(view, [all], dayOf(index))}
                     aria-label={`${WEEK[(start + index) % 7]} ${day}: ${money.full(amount)}`}
-                    onClick={() => go({ d: chosen === day ? 0 : day })}
+                    onClick={() => openDetail([all], dayOf(index))}
                   >
                     <span>{day}</span>
                     <small>{amount !== 0 && money.short(amount)}</small>
@@ -484,22 +529,22 @@ function Calendar(props: SectionProps) {
             </div>
           }
           head={['Día', 'Gasto']}
-          rows={days.slice(0, passed).map((amount, index) => [String(index + 1), money.full(amount)])}
+          rows={days.slice(0, passed).map((amount, index) => [String(index + 1), amount === 0 ? money.full(0) : <Cell level={all} scope={dayOf(index)}>{money.full(amount)}</Cell>])}
         >
-          <p className="muted">Cuanto más intenso, más gasto. Pulsa un día para ver sus movimientos.</p>
+          <p className="muted">Cuanto más intenso, más gasto. Pulsa un día para ver sus gastos.</p>
         </ChartOrTable>
-        <div role="status">
-          {chosen === 0 ? (
-            <p className="muted">No has elegido ningún día.</p>
-          ) : (
-            <>
-              <h2>
-                {chosen} de {monthName(month)}: {money.full(days[chosen - 1]!)}
-              </h2>
-              {list.length === 0 ? <p>Sin gastos ese día.</p> : <MovementTable list={list} money={money} without={['date', 'account']} />}
-            </>
-          )}
-        </div>
+        {top.length > 0 && (
+          <div>
+            <h2>Los días de más gasto</h2>
+            <Rows
+              view={view}
+              items={top.map(({ amount, index }) => ({
+                id: String(index), name: `${capital(WEEK[(start + index) % 7]!)} ${longDate(dayOf(index).from).replace(/ de \d+$/, '')}`,
+                amount, color: 'var(--data)', value: money.short(amount), level: all, scope: dayOf(index),
+              }))}
+            />
+          </div>
+        )}
       </div>
     </>
   );
@@ -519,23 +564,26 @@ function Plan(props: SectionProps) {
 
   return (
     <>
-      <h1>
+      <Title
+        note={
+          <>
+            {all.length === 0
+              ? `YNAB no tiene nada asignado en ${longMonth(month)}.`
+              : `En ${longMonth(month)}: ${money.short(sum(all.map((row) => row.assigned)))} asignados y ${money.short(sum(all.map((row) => row.spent)))} gastados.${
+                  missing > 0 ? ` Faltan ${money.short(missing)} para cubrir las excedidas.` : ''
+                }`}
+            {view.xa.length > 0 && ' El filtro de cuentas no afecta al plan.'}
+            <OneMonth {...props} />
+          </>
+        }
+      >
         {all.length === 0
           ? 'Sin datos del plan'
           : exceeded.length === 0
             ? 'Ninguna categoría excedida'
             : plural(exceeded.length, 'categoría excedida', 'categorías excedidas')}
-      </h1>
-      <p className="muted lead-small">
-        {all.length === 0
-          ? `YNAB no tiene nada asignado en ${longMonth(month)}.`
-          : `En ${longMonth(month)}: ${money.short(sum(all.map((row) => row.assigned)))} asignados y ${money.short(sum(all.map((row) => row.spent)))} gastados.${
-              missing > 0 ? ` Faltan ${money.short(missing)} para cubrir las excedidas.` : ''
-            }`}
-        {view.xa.length > 0 && ' El filtro de cuentas no afecta al plan.'}
-        <OneMonth {...props} />
-      </p>
-      <div className="section-head">
+      </Title>
+      <div className="controls">
         <Trail view={view} model={model} />
       </div>
       {all.length > 0 && (
@@ -546,18 +594,20 @@ function Plan(props: SectionProps) {
             <div className="cards">
               {exceeded.length > 0 && (
                 <Card title="Excedidas" note="Su disponible está en negativo.">
-                  <PlanBars rows={exceeded} view={view} money={money} />
+                  <PlanRows rows={exceeded} {...props} />
                 </Card>
               )}
               {rest.length > 0 && (
                 <Card title="Con saldo" note="De mayor a menor gasto.">
-                  <PlanBars rows={rest} view={view} money={money} />
+                  <PlanRows rows={rest} {...props} />
                 </Card>
               )}
             </div>
           }
           head={['Categoría', 'Asignado', 'Gastado', 'Disponible']}
-          rows={all.map((row) => [row.categoryName, money.full(row.assigned), money.full(row.spent), money.full(row.available)])}
+          rows={all.map((row) => [
+            <Cell level={{ kind: 'plan', id: row.categoryId }} scope={wholeMonths(month)}>{row.categoryName}</Cell>, money.full(row.assigned), money.full(row.spent), money.full(row.available),
+          ])}
         >
           <p className="muted">El disponible incluye lo que quedó de meses anteriores, como en YNAB.</p>
         </ChartOrTable>
@@ -566,15 +616,17 @@ function Plan(props: SectionProps) {
   );
 }
 
-const PlanBars = ({ rows, view, money }: { rows: PlanRow[]; view: View; money: Money }) => (
-  <Bars
+const PlanRows = ({ rows, view, money, month }: SectionProps & { rows: PlanRow[] }) => (
+  <Rows
+    view={view}
     items={rows.map((row) => ({
       id: row.categoryId,
       name: row.categoryName,
       note: `${money.short(row.spent)} de ${money.short(row.assigned)} asignados`,
       amount: row.available < 0 ? 1 : usedShare(row),
       color: row.available < 0 ? 'var(--bad)' : 'var(--data)',
-      href: linkTo(view, { ...LOCAL, s: 'gastos', g: row.groupId, c: row.categoryId }),
+      level: { kind: 'plan', id: row.categoryId },
+      scope: wholeMonths(month),
       value: row.available < 0 ? <b className="bad">Excedida {money.short(0 - row.available)}</b> : <>Quedan {money.short(row.available)}</>,
     }))}
   />

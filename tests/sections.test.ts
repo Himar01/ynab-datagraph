@@ -16,7 +16,7 @@ const comida = { category_id: 'comida' };
 const luz = { category_id: 'luz' };
 const invertir = { category_id: 'invertir' };
 const ingreso = { category_id: 'ingresos' };
-const ASIDE = { aside: ['futuro'], classNames: { A: 'Necesario' } };
+const ASIDE = { aside: ['futuro'], classNames: { A: 'Necesario' }, follow: [] };
 
 test('RES-5: una categoría con media de 100 y 160 este mes sube 60', () => {
   const months = ['06', '07', '08', '09', '10', '11'].map((month) => move(`2026-${month}-05`, -100, comida));
@@ -107,7 +107,7 @@ test('AJU-2: las clases salen de la letra del grupo y pueden tener nombre', () =
     const { series } = breakdown(model, model.flows, ROOT, 'class', [MONTH], 0);
     assert.deepEqual(series.map((item) => [item.name, item.total]), [['Necesario', 300], ['Clase C', 200], ['Sin clase', 1]]);
     assert.equal(sum(spendingIn(model.flows, { ...ROOT, klass: 'C' }).map((item) => item.amount)), 200);
-  }, { aside: [], classNames: { A: 'Necesario' } });
+  }, { aside: [], classNames: { A: 'Necesario' }, follow: [] });
   withPlan({ transactions }, (model) => assert.deepEqual(classesOf(model), []), ASIDE);
 });
 
@@ -211,7 +211,7 @@ test('CAL-7: todas las secciones dan el mismo gasto con cualquier filtro, fechas
     }
   };
   withPlan(plan, check);
-  withPlan(plan, check, { aside: [plan.category_groups!.at(-1)!.id], classNames: {} });
+  withPlan(plan, check, { aside: [plan.category_groups!.at(-1)!.id], classNames: {}, follow: [] });
 });
 
 test('ACT-4: de un movimiento editado se dice solo lo que cambia', () => {

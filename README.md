@@ -6,11 +6,12 @@ Aplicación web personal con gráficos sobre tus datos de [YNAB](https://www.yna
 
 ## Qué muestra
 
-- **Resumen del mes:** gastos, ingresos y tasa de ahorro, comparados con lo habitual.
-- **Gasto por mes:** por grupo, categoría o beneficiario. Al pulsar una barra se ven sus movimientos.
-- **Ritmo del mes:** gasto acumulado día a día frente a la media de los meses anteriores.
-- **Patrimonio neto:** suma de todas las cuentas al final de cada mes.
-- **Cuentas:** saldo de cada una, comprobado con la suma de sus movimientos.
+- **Resumen:** ritmo del mes frente a lo habitual, ingresos, ahorro, patrimonio y lo que conviene revisar.
+- **Gastos:** reparto, evolución, comparación de periodos, calendario y plan, por grupo, categoría o beneficiario.
+- **Flujo:** ingresos frente a gastos, cuánto se ahorra y a dónde va cada euro.
+- **Patrimonio:** suma de las cuentas, saldo de cada una y cómo crece el disponible de las categorías que elijas.
+
+Al pulsar cualquier dato se abre a la derecha su detalle: cuánto es, si es más o menos de lo habitual, qué tiene dentro y sus movimientos.
 
 ## Dos modos de uso
 

@@ -102,7 +102,7 @@ export function shareOf(amount: number, amounts: number[]): number | null {
   return amount > 0 ? amount / sum(amounts.filter((item) => item > 0)) : null;
 }
 
-const NO_SETTINGS: Settings = { aside: [], classNames: {} };
+const NO_SETTINGS: Settings = { aside: [], classNames: {}, follow: [] };
 
 export function openDataset(data: Dataset, settings: Settings = NO_SETTINGS): Model {
   const aside = new Set(settings.aside);
@@ -254,8 +254,15 @@ export const spendingIn = (flows: Flow[], path: Path): Flow[] =>
       (path.payee === '' || flow.payeeId === path.payee),
   );
 
-const idOf = (flow: Flow, by: By): string =>
+export const idOf = (flow: Flow, by: By): string =>
   by === 'class' ? flow.classId : by === 'group' ? flow.groupId : by === 'category' ? flow.categoryId : flow.payeeId;
+
+// Todo lo que hay en un nivel, de mayor a menor. Sale del histórico sin filtrar: así cada elemento conserva su color (INT-10).
+export function ranking(model: Model, path: Path, by: By): string[] {
+  const totals = new Map<string, number>();
+  for (const flow of spendingIn(model.flows, path)) totals.set(idOf(flow, by), (totals.get(idOf(flow, by)) ?? 0) + flow.amount);
+  return [...totals].sort(([a, amountA], [b, amountB]) => amountB - amountA || a.localeCompare(b)).map(([id]) => id);
+}
 
 export interface Breakdown {
   series: Series[];
@@ -268,15 +275,7 @@ export interface Breakdown {
 export function breakdown(
   model: Model, flows: Flow[], path: Path, by: By, slots: string[], page: number, size = PALETTE_SIZE,
 ): Breakdown {
-  // El color sale de todo el histórico sin filtrar: así cada elemento conserva el suyo (INT-10).
-  const history = new Map<string, number>();
-  for (const flow of spendingIn(model.flows, path)) {
-    history.set(idOf(flow, by), (history.get(idOf(flow, by)) ?? 0) + flow.amount);
-  }
-  const ranked = [...history]
-    .sort(([a, amountA], [b, amountB]) => amountB - amountA || a.localeCompare(b))
-    .map(([id]) => id)
-    .slice(page * size);
+  const ranked = ranking(model, path, by).slice(page * size);
   const main = ranked.slice(0, size);
   const others = new Set(ranked.slice(size));
 
@@ -351,7 +350,7 @@ export interface Difference {
 export const lastComparableDay = (model: Model, month: string): number =>
   month === model.current ? Number(model.today.slice(8, 10)) : 31;
 
-// Compara el gasto de dos periodos, de mayor subida a mayor bajada (GAS-3).
+// Compara el gasto de dos periodos, de lo que más se gasta ahora a lo que menos (GAS-3 y CAL-10).
 export function comparePeriods(model: Model, flows: Flow[], path: Path, by: By, now: Period, before: Period): Difference[] {
   const rows = new Map<string, Difference>();
   const add = (key: 'now' | 'before', period: Period): void => {
@@ -365,7 +364,7 @@ export function comparePeriods(model: Model, flows: Flow[], path: Path, by: By, 
   };
   add('now', now);
   add('before', before);
-  return [...rows.values()].filter((row) => row.now !== 0 || row.before !== 0).sort((a, b) => b.change - a.change);
+  return [...rows.values()].filter((row) => row.now !== 0 || row.before !== 0).sort((a, b) => b.now - a.now || b.before - a.before);
 }
 
 export interface Change extends Difference {
@@ -423,6 +422,56 @@ export function planOf(model: Model, month: string, excluded: string[]): { over:
 export function usedShare({ spent, available }: PlanRow): number {
   const had = available + spent;
   return spent <= 0 ? 0 : had <= 0 ? 1 : Math.min(1, spent / had);
+}
+
+// ---------- Progreso por categorías ----------
+
+export interface Step {
+  month: string;
+  // Lo que había al empezar el mes.
+  from: number;
+  assigned: number;
+  spent: number;
+  available: number;
+  // Cuánto ha subido o bajado en el mes (PAT-6).
+  change: number;
+}
+
+export function progressOf(model: Model, categoryId: string, months: string[]): Step[] {
+  const rows = new Map(model.plan.filter((row) => row.categoryId === categoryId).map((row) => [row.month, row]));
+  return months.map((month) => {
+    // YNAB no envía los meses en los que todo es cero.
+    const { assigned, spent, available } = rows.get(month) ?? { assigned: 0, spent: 0, available: 0 };
+    const change = assigned - spent;
+    return { month, from: available - change, assigned, spent, available, change };
+  });
+}
+
+// Subida media por mes, sin contar el que no ha terminado.
+export function averageChange(model: Model, steps: Step[]): number | null {
+  const done = steps.filter((step) => step.month < model.current);
+  return done.length === 0 ? null : Math.round(sum(done.map((step) => step.change)) / done.length);
+}
+
+export type PlanCategory = Pick<PlanRow, 'categoryId' | 'categoryName' | 'groupId' | 'groupName'>;
+
+export const planCategories = (model: Model): PlanCategory[] =>
+  [...new Map(model.plan.map((row) => [row.categoryId, row])).values()].sort(
+    (a, b) => a.groupName.localeCompare(b.groupName, 'es') || a.categoryName.localeCompare(b.categoryName, 'es'),
+  );
+
+const FOLLOWED = 4;
+
+// Las elegidas por el usuario. Hasta que elige, las que más disponible tienen (PAT-5).
+export function followedCategories(model: Model): string[] {
+  const known = new Set(model.plan.map((row) => row.categoryId));
+  const chosen = model.settings.follow.filter((id) => known.has(id));
+  if (chosen.length > 0) return chosen;
+  return model.plan
+    .filter((row) => row.month === model.current && row.available > 0)
+    .sort((a, b) => b.available - a.available)
+    .slice(0, FOLLOWED)
+    .map((row) => row.categoryId);
 }
 
 // ---------- Flujo ----------
@@ -514,7 +563,8 @@ export interface MonthSummary {
   pace: Pace;
 }
 
-const previousMonths = (model: Model, month: string): string[] =>
+// Los meses que dicen qué es lo habitual.
+export const previousMonths = (model: Model, month: string): string[] =>
   model.months.filter((item) => item < month).slice(-AVERAGE_MONTHS);
 
 export function monthSummary(model: Model, flows: Flow[], month: string): MonthSummary {

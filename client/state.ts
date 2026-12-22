@@ -3,18 +3,20 @@
 
 import { ORDERS } from './calc.ts';
 import type { By, GroupBy, Kind, Order } from './calc.ts';
+import { readLevels, writeLevels } from './detail.ts';
 import { LENGTHS, clipPeriod, presetPeriod, readPeriod, samePeriod } from './period.ts';
 import type { Period } from './period.ts';
 
 export const SECTIONS = ['resumen', 'gastos', 'flujo', 'patrimonio', 'movimientos', 'ajustes'] as const;
 export type Section = (typeof SECTIONS)[number];
 
-// Pestañas de cada sección. La vacía es la primera: Distribución en Gastos, y el historial en Ajustes.
+// Pestañas de cada sección. La vacía es la primera: Distribución en Gastos, Cuentas en Patrimonio y el historial en Ajustes.
 export const SPENDING_TABS = ['', 'evo', 'comp', 'cal', 'plan'] as const;
+export const WORTH_TABS = ['', 'cat'] as const;
 export const SETTINGS_TABS = ['', 'mov', 'own'] as const;
-export type Tab = (typeof SPENDING_TABS)[number] | (typeof SETTINGS_TABS)[number];
+export type Tab = (typeof SPENDING_TABS)[number] | (typeof WORTH_TABS)[number] | (typeof SETTINGS_TABS)[number];
 
-const FORMS = ['', 'donut', 'map', 'lines', 'split'] as const;
+const FORMS = ['', 'donut', 'map', 'lines', 'split', 'total'] as const;
 export type Form = (typeof FORMS)[number];
 
 export interface View {
@@ -30,8 +32,6 @@ export interface View {
   v: Form;
   pct: 0 | 1;
   cmp: '' | 'year';
-  // Día elegido en el calendario.
-  d: number;
   l: string;
   g: string;
   c: string;
@@ -47,17 +47,20 @@ export interface View {
   // Cuenta elegida al comparar con YNAB.
   a: string;
   t: string[];
+  // Lo abierto en el panel lateral, nivel a nivel, y sus fechas si no son las de la página.
+  det: string;
+  dr: string;
 }
 
 export const START: View = {
   s: 'resumen', n: -1, r: '', xa: [], xc: [],
-  tab: '', v: '', pct: 0, cmp: '', d: 0, l: '', g: '', c: '', p: '', by: '', o: 0, off: [], k: '',
-  q: '', ord: '', grp: '', a: '', t: [],
+  tab: '', v: '', pct: 0, cmp: '', l: '', g: '', c: '', p: '', by: '', o: 0, off: [], k: '',
+  q: '', ord: '', grp: '', a: '', t: [], det: '', dr: '',
 };
 
 // Lo que solo tiene sentido dentro de la vista actual.
 export const LOCAL: Partial<View> = {
-  tab: '', v: '', pct: 0, cmp: '', d: 0, q: '', ord: '', grp: '', a: '', l: '', g: '', c: '', p: '', by: '', o: 0, off: [], k: '',
+  tab: '', v: '', pct: 0, cmp: '', q: '', ord: '', grp: '', a: '', l: '', g: '', c: '', p: '', by: '', o: 0, off: [], k: '', det: '', dr: '',
 };
 
 export function readView(hash: string): View {
@@ -68,7 +71,8 @@ export function readView(hash: string): View {
     allowed.includes(value) ? value : fallback;
   const page = Number(text('o'));
   const section = oneOf(text('s') as Section, SECTIONS, START.s);
-  const tabs: readonly Tab[] = section === 'gastos' ? SPENDING_TABS : section === 'ajustes' ? SETTINGS_TABS : [''];
+  const tabs: readonly Tab[] = { gastos: SPENDING_TABS, patrimonio: WORTH_TABS, ajustes: SETTINGS_TABS }[section as string] ?? [''];
+  const detail = writeLevels(readLevels(text('det')));
   return {
     s: section,
     n: params.has('n') ? oneOf(Number(text('n')), LENGTHS, START.n) : START.n,
@@ -79,7 +83,6 @@ export function readView(hash: string): View {
     v: oneOf(text('v') as Form, FORMS, ''),
     pct: text('pct') === '1' ? 1 : 0,
     cmp: text('cmp') === 'year' ? 'year' : '',
-    d: /^([1-9]|[12]\d|3[01])$/.test(text('d')) ? Number(text('d')) : 0,
     l: text('l'),
     g: text('g'),
     c: text('c'),
@@ -93,6 +96,8 @@ export function readView(hash: string): View {
     grp: oneOf(text('grp') as GroupBy, ['', 'month', 'category', 'payee', 'account'], ''),
     a: text('a'),
     t: list('t'),
+    det: detail,
+    dr: detail !== '' && readPeriod(text('dr')) ? text('dr') : '',
   };
 }
 

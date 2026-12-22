@@ -45,6 +45,10 @@ function mediaHook(query: string): () => boolean {
 
 const useSystemDark = mediaHook('(prefers-color-scheme: dark)');
 export const useNarrow = mediaHook('(max-width: 48rem)');
+// El dispositivo pide menos movimiento (INT-24).
+const CALM = '(prefers-reduced-motion: reduce)';
+export const useCalm = mediaHook(CALM);
+export const isCalm = (): boolean => window.matchMedia(CALM).matches;
 
 // ---------- Aspecto elegido (CAL-6) ----------
 

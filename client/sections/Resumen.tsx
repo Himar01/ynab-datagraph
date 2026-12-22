@@ -1,19 +1,20 @@
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 
-import { NONE, ROOT, biggestChanges, breakdown, monthFlow, monthSummary, netWorth, planOf, shareOf, sum, totals } from '../calc.ts';
-import type { Model } from '../calc.ts';
+import { NONE, ROOT, biggestChanges, breakdown, monthFlow, monthSummary, netWorth, planOf, sum, totals } from '../calc.ts';
 import { Chart } from '../Chart.tsx';
+import type { Level, LevelKind } from '../detail.ts';
 import { longMonth, monthName, percent, plural, shortDate, slotShort } from '../format.ts';
 import { incomeOption, paceOption } from '../options.ts';
-import { Bars, Card, Change, ChartOrTable, groupPath } from '../parts.tsx';
+import { Card, Change, ChartOrTable, Rows, WithShare, markOf, openLevel } from '../parts.tsx';
 import type { SectionProps } from '../parts.tsx';
-import { addMonths, lastDay, monthSlots, monthsIn, wholeMonths } from '../period.ts';
+import { addMonths, isWhole, lastDay, monthOf, monthSlots, monthsIn, wholeMonths } from '../period.ts';
 import type { Period } from '../period.ts';
-import { LOCAL, withPeriod } from '../state.ts';
+import { LOCAL } from '../state.ts';
 import type { View } from '../state.ts';
 import { colorOf, useTheme } from '../theme.ts';
-import { go, linkTo } from '../useView.ts';
+import { isOpen, linkTo, openDetail } from '../useView.ts';
+import { datesOf } from './Gastos.tsx';
 
 export function Resumen(props: SectionProps) {
   const { model, view, money, month, flows, period } = props;
@@ -26,9 +27,14 @@ export function Resumen(props: SectionProps) {
   const day = pace.current.length;
 
   const size = Math.max(pace.average.length, day);
-  const option = useMemo(() => paceOption(pace, label, theme, money), [pace, label, theme, money]);
-  // Los enlaces llevan al mes que se está viendo, aunque las fechas elegidas sean más.
-  const only = withPeriod(wholeMonths(month), model.span);
+  // El detalle es del mes que se está viendo, aunque las fechas elegidas sean más.
+  const scope = useMemo(() => wholeMonths(month), [month]);
+  const mark = useMemo(() => {
+    const { level, scope: until } = openLevel(view);
+    const day = level?.kind === 'out' && until && monthOf(until.to) === month && !isWhole(until) ? Number(until.to.slice(8)) : 0;
+    return day > 0 ? { id: '', slots: [day - 1] } : null;
+  }, [view.det, view.dr, month]);
+  const option = useMemo(() => paceOption(pace, label, mark, theme, money), [pace, label, mark, theme, money]);
   const difference = typicalSpending === null ? null : spending - typicalSpending;
   const similar = difference !== null && Math.abs(difference) <= Math.abs(typicalSpending!) * 0.02;
 
@@ -64,7 +70,13 @@ export function Resumen(props: SectionProps) {
         <ChartOrTable
           id="ritmo"
           view={view}
-          chart={<Chart label="Gasto acumulado día a día, comparado con lo habitual" option={option} />}
+          chart={
+            <Chart
+              label="Gasto acumulado día a día, comparado con lo habitual"
+              option={option}
+              onClick={({ index }) => index < day && openDetail([{ kind: 'out', id: '' }], { from: scope.from, to: `${month}-${String(index + 1).padStart(2, '0')}` })}
+            />
+          }
           head={['Día', label, 'Lo habitual']}
           rows={Array.from({ length: size }, (_, index) => [
             String(index + 1),
@@ -83,21 +95,21 @@ export function Resumen(props: SectionProps) {
       <Review {...props} />
 
       <div className="figures">
-        <Figure name="Gastado" value={money.short(spending)} href={linkTo(view, { ...LOCAL, ...only, s: 'gastos' })}>
+        <Figure name="Gastado" value={money.short(spending)} kind="out" view={view} scope={scope}>
           {difference !== null && (
             <>
               <Change amount={difference} money={money} good={difference <= 0} /> frente a lo habitual
             </>
           )}
         </Figure>
-        <Figure name="Ingresado" value={money.short(income)} href={linkTo(view, { ...LOCAL, ...only, s: 'movimientos', k: 'in' })}>
+        <Figure name="Ingresado" value={money.short(income)} kind="in" view={view} scope={scope}>
           {summary.averageIncome !== null && `Media mensual: ${money.short(summary.averageIncome)}`}
         </Figure>
-        <Figure name="Ahorrado" value={money.short(income - spending)} href={linkTo(view, { ...LOCAL, s: 'flujo' })}>
+        <Figure name="Ahorrado" value={money.short(income - spending)} kind="net" view={view} scope={scope}>
           {income > 0 ? `${percent((income - spending) / income)} de lo ingresado` : 'Sin ingresos este mes'}
           {averageRate && `, media ${averageRate}`}
         </Figure>
-        <Figure name="Patrimonio" value={money.short(worth.at(-1) ?? 0)} href={linkTo(view, { ...LOCAL, s: 'patrimonio' })}>
+        <Figure name="Patrimonio" value={money.short(worth.at(-1) ?? 0)} kind="worth" view={view} scope={scope}>
           {worthChange !== null && (
             <>
               <Change amount={worthChange} money={money} good={worthChange >= 0} /> en {name}
@@ -116,13 +128,14 @@ export function Resumen(props: SectionProps) {
   );
 }
 
-function Figure({ name, value, href, children }: { name: string; value: string; href: string; children: ReactNode }) {
+function Figure({ name, value, kind, view, scope, children }: { name: string; value: string; kind: LevelKind; view: View; scope: Period; children: ReactNode }) {
+  const levels: Level[] = [{ kind, id: '' }];
   return (
-    <a href={href}>
+    <button type="button" aria-expanded={isOpen(view, levels, scope)} onClick={() => openDetail(levels, scope)}>
       <span className="muted">{name}</span>
       <strong>{value}</strong>
       <span className="muted">{children}</span>
-    </a>
+    </button>
   );
 }
 
@@ -135,9 +148,9 @@ function Review({ model, view, money, month, flows }: SectionProps) {
     <div className="notice review">
       <b>Por revisar</b>
       {loose.length > 0 && (
-        <a href={linkTo(view, { ...LOCAL, ...withPeriod(wholeMonths(month), model.span), s: 'movimientos', ...groupPath(NONE) })}>
+        <button type="button" className="link" onClick={() => openDetail([{ kind: 'group', id: NONE }], wholeMonths(month))}>
           {plural(loose.length, 'movimiento', 'movimientos')} sin categoría ({money.short(sum(loose.map((flow) => flow.amount)))})
-        </a>
+        </button>
       )}
       {over.length > 0 && (
         <a href={linkTo(view, { ...LOCAL, s: 'gastos', tab: 'plan' })}>{plural(over.length, 'categoría excedida', 'categorías excedidas')}</a>
@@ -155,22 +168,20 @@ function TopGroups({ model, view, money, month, flows }: SectionProps) {
   const amounts = series.map((item) => item.total);
   const top = series.filter((item) => item.total > 0).slice(0, TOP);
   return (
-    <Card title="¿En qué se me va?" note="Pulsa un grupo para ver sus categorías.">
+    <Card title="¿En qué se me va?" note="Pulsa un grupo para ver su detalle.">
       {top.length === 0 ? (
         <p>Sin gastos este mes.</p>
       ) : (
-        <Bars
+        <Rows
+          view={view}
           items={top.map((item) => ({
             id: item.id,
             name: item.name,
             amount: item.total,
             color: colorOf(theme, item.color),
-            href: linkTo(view, { ...LOCAL, ...withPeriod(wholeMonths(month), model.span), s: 'gastos', ...groupPath(item.id) }),
-            value: (
-              <>
-                {money.short(item.total)} <small>{percent(shareOf(item.total, amounts) ?? 0)}</small>
-              </>
-            ),
+            level: { kind: 'group', id: item.id },
+            scope: wholeMonths(month),
+            value: <WithShare amount={item.total} amounts={amounts} money={money} />,
           }))}
         />
       )}
@@ -181,7 +192,6 @@ function TopGroups({ model, view, money, month, flows }: SectionProps) {
 function Changes({ model, view, money, month, flows }: SectionProps) {
   const changes = useMemo(() => biggestChanges(model, flows, month, TOP), [model, flows, month]);
   const day = Number(model.today.slice(8, 10));
-  const groupOf = (id: string): string => model.categories.find((category) => category.id === id)!.groupId;
   return (
     <Card
       title="¿Qué ha cambiado?"
@@ -190,8 +200,9 @@ function Changes({ model, view, money, month, flows }: SectionProps) {
       {changes.length === 0 ? (
         <p>Todavía no hay meses anteriores con los que comparar.</p>
       ) : (
-        <Bars
+        <Rows
           diverging
+          view={view}
           items={changes.map((item) => ({
             id: item.id,
             name: item.name,
@@ -201,7 +212,8 @@ function Changes({ model, view, money, month, flows }: SectionProps) {
             }`,
             amount: item.change,
             color: item.change > 0 ? 'var(--bad)' : 'var(--good)',
-            href: linkTo(view, { ...LOCAL, s: 'gastos', tab: 'evo', g: groupOf(item.id), c: item.id }),
+            level: { kind: 'category', id: item.id },
+            scope: wholeMonths(month),
             value: <Change amount={item.change} money={money} good={item.change <= 0} />,
           }))}
         />
@@ -217,13 +229,14 @@ function LastMonths({ model, view, money, month, flows }: SectionProps) {
   const theme = useTheme();
   const slots = useMemo(() => monthSlots(wholeMonths([addMonths(month, 1 - RECENT), model.months[0]!].sort()[1]!, month)), [model, month]);
   const flow = useMemo(() => monthFlow(flows, slots.map((slot) => slot.id)), [flows, slots]);
-  const option = useMemo(() => incomeOption(slots, flow, theme, money), [slots, flow, theme, money]);
+  const mark = useMemo(() => markOf(view, slots, flowMark), [view.det, view.dr, slots]);
+  const option = useMemo(() => incomeOption(slots, flow, mark, theme, money), [slots, flow, mark, theme, money]);
   return (
     <Card title="¿Gasto menos de lo que gano?">
       <ChartOrTable
         id="meses"
         view={view}
-        chart={<Chart label="Ingresos y gastos de los últimos meses" option={option} onClick={({ dataIndex, seriesId }) => go(movementsIn(model, slots[dataIndex]!, seriesId))} />}
+        chart={<Chart label="Ingresos y gastos de los últimos meses" option={option} onClick={({ index, series }) => openDetail([flowLevel(series)], datesOf(slots[index]!))} />}
         head={['Mes', 'Ingresos', 'Gastos', 'Resultado']}
         rows={slots.map((slot, index) => [slotShort(slot), money.full(flow.income[index]!), money.full(flow.spending[index]!), money.full(flow.net[index]!)]).reverse()}
       >
@@ -233,10 +246,9 @@ function LastMonths({ model, view, money, month, flows }: SectionProps) {
   );
 }
 
-// Movimientos de un día o de un mes, al pulsar una barra de ingresos o de gastos.
-export const movementsIn = (model: Model, period: Period, kind: string): Partial<View> => ({
-  ...LOCAL, ...withPeriod(period, model.span), s: 'movimientos', k: kind === 'in' ? 'in' : 'out',
-});
+// Lo que se abre al pulsar una barra de ingresos o de gastos, o la columna entera, y al revés.
+export const flowLevel = (series: string): Level => ({ kind: series === 'in' || series === 'out' ? series : 'net', id: '' });
+export const flowMark = ({ kind }: Level): string | null => (kind === 'net' ? '' : kind === 'in' || kind === 'out' ? kind : null);
 
 export const IncomeKey = () => {
   const theme = useTheme();

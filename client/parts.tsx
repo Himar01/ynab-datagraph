@@ -1,18 +1,23 @@
 // Piezas que comparten varias secciones.
 
-import { Fragment, useEffect, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { ReactNode, RefObject } from 'react';
 
-import { NONE, OTHER, className, isGroupExcluded, nameOf, shareOf, sum, toggle, toggleCategory, toggleGroup } from './calc.ts';
-import type { By, Flow, Model, Path } from './calc.ts';
+import { className, isGroupExcluded, nameOf, shareOf, sum, toggle, toggleCategory, toggleGroup } from './calc.ts';
+import type { By, Flow, Line, Model, Path } from './calc.ts';
 import { DateFilter } from './DatePicker.tsx';
-import { percent } from './format.ts';
+import { readLevels } from './detail.ts';
+import type { Level } from './detail.ts';
+import { percent, plural, shortDate } from './format.ts';
 import type { Money } from './format.ts';
+import type { Mark } from './options.ts';
+import { readPeriod } from './period.ts';
 import type { Period, Slot } from './period.ts';
 import { Arrow, Segmented } from './pieces.tsx';
-import { lengthOf, samePeriodAs, withPeriod } from './state.ts';
+import { lengthOf, withPeriod } from './state.ts';
 import type { View } from './state.ts';
-import { go, linkTo } from './useView.ts';
+import { isCalm } from './theme.ts';
+import { go, isOpen, linkTo, openDetail } from './useView.ts';
 
 export interface Context {
   model: Model;
@@ -35,8 +40,15 @@ export interface SectionProps extends Context {
 
 export const pathOf = (view: View): Path => ({ klass: view.l, group: view.g, category: view.c, payee: view.p });
 
-// Lo que no tiene categoría es a la vez grupo y categoría: se salta un nivel que no aporta nada.
-export const groupPath = (id: string): Partial<View> => ({ g: id, c: id === NONE ? NONE : '' });
+// ---------- Título ----------
+
+// Con sitio reservado para dos líneas: lo de debajo no se mueve al cambiar de pestaña (INT-23).
+export const Title = ({ note, children }: { note: ReactNode; children: ReactNode }) => (
+  <div className="title">
+    <h1>{children}</h1>
+    <p className="muted lead-small">{note}</p>
+  </div>
+);
 
 // ---------- Pestañas ----------
 
@@ -71,8 +83,8 @@ export function FilterBar({ context, datesOnly = false }: { context: Context; da
         span={model.span}
         today={model.today}
         length={view.r === '' ? lengthOf(view) : -1}
-        onLength={(n) => go({ n, r: '', d: 0 })}
-        onChange={(next) => go({ ...withPeriod(next, model.span), d: 0 })}
+        onLength={(n) => go({ n, r: '', dr: '' })}
+        onChange={(next) => go({ ...withPeriod(next, model.span), dr: '' })}
       />
       {!datesOnly && (
         <>
@@ -162,7 +174,7 @@ function ActiveFilters({ context: { model, view } }: { context: Context }) {
         </li>
       ))}
       <li>
-        <button type="button" className="link" onClick={() => go({ n: -1, r: '', d: 0, xa: [], xc: [] })}>
+        <button type="button" className="link" onClick={() => go({ n: -1, r: '', dr: '', xa: [], xc: [] })}>
           {all.length > 0 ? 'Quitar filtros' : 'Volver a hoy'}
         </button>
       </li>
@@ -170,7 +182,7 @@ function ActiveFilters({ context: { model, view } }: { context: Context }) {
   );
 }
 
-function Menu({ title, children }: { title: string; children: ReactNode }) {
+export function Menu({ title, children }: { title: string; children: ReactNode }) {
   const box = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     const outside = (event: Event) => {
@@ -178,6 +190,8 @@ function Menu({ title, children }: { title: string; children: ReactNode }) {
     };
     const escape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || !box.current!.open) return;
+      // Esc cierra solo lo de encima: el panel sigue abierto.
+      event.preventDefault();
       box.current!.open = false;
       box.current!.querySelector('summary')!.focus();
     };
@@ -212,81 +226,181 @@ export function Check({ checked, partial = false, onChange, children }: { checke
   );
 }
 
-// ---------- Leyenda que quita, devuelve y deja solo (INT-1, INT-2) ----------
+// ---------- Filas: nombre, importe y barra ----------
 
-export interface LegendItem {
-  id: string;
-  name: string;
-  detail?: string;
-  // Título de apartado que va delante de este elemento.
-  heading?: string;
-  color: string;
-  amount: number;
-  // Adónde lleva la flecha, si se puede profundizar.
-  href?: string;
-  hrefLabel?: string;
+const MOVE: KeyframeAnimationOptions = { duration: 260, easing: 'cubic-bezier(0.2, 0.7, 0.2, 1)' };
+
+// Al cambiar el orden, cada fila va de su sitio al nuevo en vez de saltar (INT-24).
+function useGlide(): RefObject<HTMLUListElement | null> {
+  const box = useRef<HTMLUListElement>(null);
+  const before = useRef(new Map<string, number>());
+  useLayoutEffect(() => {
+    const list = box.current!;
+    const now = new Map<string, number>();
+    for (const row of list.children as Iterable<HTMLElement>) {
+      const id = row.dataset.id!;
+      const top = row.offsetTop - list.offsetTop;
+      const old = before.current.get(id);
+      now.set(id, top);
+      if (before.current.size === 0 || isCalm()) continue;
+      if (old === undefined) row.animate([{ opacity: 0 }, { opacity: 1 }], MOVE);
+      else if (old !== top) row.animate([{ transform: `translateY(${old - top}px)` }, { transform: 'none' }], MOVE);
+    }
+    before.current = now;
+  });
+  return box;
 }
 
-// Con `bars`, cada elemento lleva una barra con su tamaño, útil si no hay otro gráfico que lo enseñe.
-export function Legend({ items, off, money, bars = false }: { items: LegendItem[]; off: string[]; money: Money; bars?: boolean }) {
-  const largest = Math.max(1, ...items.map((item) => Math.abs(item.amount)));
-  const visible = items.filter((item) => !off.includes(item.id));
-  const amounts = visible.map((item) => item.amount);
-  const total = sum(amounts);
-  const hidden = items.length - visible.length;
+const Track = ({ amount, largest, color, diverging = false }: { amount: number; largest: number; color: string; diverging?: boolean }) => {
+  const size = Math.min(100, (Math.abs(amount) / largest) * 100);
+  const style = diverging
+    ? { width: `${size / 2}%`, [amount < 0 ? 'right' : 'left']: '50%' }
+    : { width: amount === 0 ? 0 : `max(3px, ${size}%)`, left: 0 };
   return (
-    <div>
-      <ul className="legend">
-        {items.map((item) => {
-          const shown = !off.includes(item.id);
-          const share = shown ? shareOf(item.amount, amounts) : null;
-          return (
-            <Fragment key={item.id}>
-              {item.heading && <li className="heading">{item.heading}</li>}
-              <li>
-                <button type="button" className="legend-toggle" aria-pressed={shown} onClick={() => go({ off: toggle(off, item.id) })}>
-                  <i style={{ borderColor: item.color, background: shown ? item.color : undefined }} />
-                  <span>
-                    <span className="legend-name">{item.name}</span>
-                    {item.detail && <small>{item.detail}</small>}
-                  </span>
-                  <span className="amount">{money.short(item.amount)}</span>
-                  <small className="amount">{share !== null && percent(share)}</small>
-                  {bars && <Track amount={shown ? item.amount : 0} largest={largest} color={item.amount < 0 ? 'var(--bad)' : item.color} />}
-                </button>
-                {items.length > 1 && (
-                  <button
-                    type="button"
-                    className="legend-only"
-                    aria-label={`Ver solo ${item.name}`}
-                    onClick={() => go({ off: items.filter((other) => other.id !== item.id).map((other) => other.id) })}
-                  >
-                    Solo
-                  </button>
-                )}
-                {item.href && (
-                  <a href={item.href} aria-label={item.hrefLabel}>
-                    <Arrow />
-                  </a>
-                )}
-              </li>
-            </Fragment>
-          );
-        })}
-      </ul>
-      <p className="legend-total">
-        <span>{hidden > 0 ? 'Total visible' : 'Total'}</span>
-        <span className="amount">{money.short(total)}</span>
-      </p>
-      {hidden > 0 ? (
-        <button type="button" className="strong" onClick={() => go({ off: [] })}>
-          Mostrar todo ({hidden} {hidden === 1 ? 'oculto' : 'ocultos'})
-        </button>
-      ) : (
-        items.length > 1 && <p className="muted">Pulsa un nombre para quitarlo o devolverlo.</p>
-      )}
-    </div>
+    <span className={diverging ? 'track diverging' : 'track'} aria-hidden="true">
+      <i style={{ ...style, background: color }} />
+    </span>
   );
+};
+
+export interface RowItem {
+  id: string;
+  name: string;
+  note?: ReactNode;
+  // Título de apartado que va delante de esta fila.
+  heading?: string;
+  value: ReactNode;
+  amount: number;
+  color: string;
+  // Lo que se abre en el panel al pulsarla.
+  level?: Level;
+  scope?: Period;
+}
+
+// Se lee sin pasar el ratón y funciona igual al tocar. Con `off`, el cuadro de cada fila la quita o la devuelve (INT-1).
+// `diverging` pone el cero en el centro, para subidas y bajadas. `inside` son los niveles ya abiertos en el panel.
+export function Rows({ items, view, off, diverging = false, inside = [] }: {
+  items: RowItem[];
+  view: View;
+  off?: string[];
+  diverging?: boolean;
+  inside?: Level[];
+}) {
+  const box = useGlide();
+  const largest = Math.max(1, ...items.map((item) => Math.abs(item.amount)));
+  return (
+    <ul ref={box} className={off ? 'rows with-toggle' : 'rows'}>
+      {items.map(({ id, name, note, heading, value, amount, color, level, scope }) => {
+        const shown = !off?.includes(id);
+        const content = (
+          <>
+            <span className="row-name">
+              <span>{name}</span>
+              {note && <small>{note}</small>}
+            </span>
+            <span className="amount">{value}</span>
+            <Track amount={shown ? amount : 0} largest={largest} color={color} diverging={diverging} />
+          </>
+        );
+        const levels = level && [...inside, level];
+        return (
+          <li key={id} data-id={id} className={shown ? undefined : 'off'}>
+            {heading && <b className="heading">{heading}</b>}
+            {off && (
+              <button type="button" className="toggle" aria-pressed={shown} aria-label={`${shown ? 'Quitar' : 'Devolver'} ${name}`} title={shown ? 'Quitar' : 'Devolver'} onClick={() => go({ off: toggle(off, id) })}>
+                <i style={{ borderColor: color, background: shown ? color : undefined }} />
+              </button>
+            )}
+            {levels ? (
+              <button type="button" className="row" aria-expanded={inside.length === 0 ? isOpen(view, levels, scope) : undefined} onClick={() => openDetail(levels, scope)}>
+                {content}
+              </button>
+            ) : (
+              <div className="row">{content}</div>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+// Va debajo de unas filas con cuadro: cuánto suma lo que queda y cómo devolver lo quitado.
+export function HiddenNote({ amounts, off, money }: { amounts: { id: string; amount: number }[]; off: string[]; money: Money }) {
+  const visible = amounts.filter((item) => !off.includes(item.id));
+  const hidden = amounts.length - visible.length;
+  if (hidden === 0) return null;
+  return (
+    <p className="hidden-note">
+      <span>
+        Quedan <b>{money.short(sum(visible.map((item) => item.amount)))}</b>
+      </span>
+      <button type="button" className="strong" onClick={() => go({ off: [] })}>
+        Mostrar todo ({plural(hidden, 'quitado', 'quitados')})
+      </button>
+    </p>
+  );
+}
+
+// Importe con su parte del total.
+export const WithShare = ({ amount, amounts, money }: { amount: number; amounts: number[]; money: Money }) => {
+  const share = shareOf(amount, amounts);
+  return (
+    <>
+      {money.short(amount)} {share !== null && <small>{percent(share)}</small>}
+    </>
+  );
+};
+
+// ---------- Movimientos sueltos ----------
+
+const MORE = 100;
+
+// `first` son los que se ven sin pedir más.
+export function Lines({ list, amount, first = 6, today }: { list: Line[]; amount: (line: Line) => ReactNode; first?: number; today: string }) {
+  const [shown, setShown] = useState(first);
+  const left = list.length - shown;
+  return (
+    <>
+      <ul className="lines">
+        {list.slice(0, shown).map((line, index) => (
+          <li key={index}>
+            <span className="muted">
+              {shortDate(line.date)}
+              {line.date.slice(0, 4) !== today.slice(0, 4) && <small>{line.date.slice(0, 4)}</small>}
+            </span>
+            <span>
+              {line.payeeName}
+              <small>{[line.isIncome ? '' : line.categoryName, line.memo].filter(Boolean).join(' · ')}</small>
+            </span>
+            <span className="amount">{amount(line)}</span>
+          </li>
+        ))}
+      </ul>
+      {left > 0 && (
+        <button type="button" className="link more" onClick={() => setShown(shown + MORE)}>
+          {left <= MORE ? `Ver los ${list.length}` : `Ver ${MORE} más de los ${list.length.toLocaleString('es-ES')}`}
+        </button>
+      )}
+    </>
+  );
+}
+
+// ---------- Lo abierto en el panel ----------
+
+// Primer nivel abierto, que es lo que se resalta en la página, y sus fechas si son otras.
+export function openLevel(view: View): { level: Level | null; scope: Period | null } {
+  return { level: readLevels(view.det)[0] ?? null, scope: readPeriod(view.dr) };
+}
+
+// Columnas del gráfico que corresponden a lo abierto. Si son de otras fechas, no se resalta nada.
+export function markOf(view: View, slots: Slot[], idOf: (level: Level) => string | null): Mark | null {
+  const { level, scope } = openLevel(view);
+  const id = level && idOf(level);
+  if (id === null) return null;
+  if (scope === null) return id === '' ? null : { id, slots: null };
+  const inside = slots.flatMap((slot, index) => (slot.from >= scope.from && slot.to <= scope.to ? [index] : []));
+  return inside.length === 0 ? null : { id, slots: inside };
 }
 
 // ---------- Gráfico o tabla (INT-9) ----------
@@ -344,59 +458,16 @@ function DataTable({ head, rows }: { head: string[]; rows: ReactNode[][] }) {
 // Aviso de que algún mes no está entero.
 export const CutNote = ({ slots }: { slots: Slot[] }) => (slots.some((slot) => slot.cut) ? <> * Mes incompleto: solo cuentan los días elegidos.</> : null);
 
-// ---------- Barras ----------
-
-export interface BarItem {
-  id: string;
-  name: string;
-  note?: ReactNode;
-  value: ReactNode;
-  amount: number;
-  color: string;
-  href?: string;
-}
-
-const Track = ({ amount, largest, color, diverging = false }: { amount: number; largest: number; color: string; diverging?: boolean }) => {
-  const size = Math.min(100, (Math.abs(amount) / largest) * 100);
-  const style = diverging
-    ? { width: `${size / 2}%`, [amount < 0 ? 'right' : 'left']: '50%' }
-    : { width: amount === 0 ? 0 : `max(3px, ${size}%)`, left: 0 };
-  return (
-    <span className={diverging ? 'track diverging' : 'track'} aria-hidden="true">
-      <i style={{ ...style, background: color }} />
-    </span>
-  );
-};
-
-// Lista de barras con su nombre e importe: se lee sin pasar el ratón y funciona igual al tocar.
-// `diverging` pone el cero en el centro, para subidas y bajadas.
-export function Bars({ items, diverging = false }: { items: BarItem[]; diverging?: boolean }) {
-  const largest = Math.max(1, ...items.map((item) => Math.abs(item.amount)));
-  return (
-    <ul className="bars">
-      {items.map((item) => {
-        const content = (
-          <>
-            <span className="bar-name">
-              {item.name}
-              {item.note && <small>{item.note}</small>}
-            </span>
-            <span className="amount">{item.value}</span>
-            <Track amount={item.amount} largest={largest} color={item.color} diverging={diverging} />
-          </>
-        );
-        return <li key={item.id}>{item.href ? <a href={item.href}>{content}</a> : <div>{content}</div>}</li>;
-      })}
-    </ul>
-  );
-}
-
 // El signo y la flecha dicen lo mismo que el color (CAL-5).
+// Lo que se vería como «0 €» no ha cambiado.
+export const isSame = (amount: number): boolean => Math.round(amount / 1000) === 0;
+
 export function Change({ amount, money, good }: { amount: number; money: Money; good: boolean }) {
+  if (isSame(amount)) return <span className="muted">= {money.short(0)}</span>;
   return (
     <span className={good ? 'good' : 'bad'}>
-      <span aria-hidden="true">{amount > 0 ? '▲' : amount < 0 ? '▼' : '='}</span> {money.short(Math.abs(amount))}
-      <span className="sr-only">{amount > 0 ? ' más' : amount < 0 ? ' menos' : ''}</span>
+      <span aria-hidden="true">{amount > 0 ? '▲' : '▼'}</span> {money.short(Math.abs(amount))}
+      <span className="sr-only">{amount > 0 ? ' más' : ' menos'}</span>
     </span>
   );
 }
@@ -414,6 +485,7 @@ export function Card({ title, note, children }: { title: string; note?: ReactNod
 // ---------- Ruta para volver a un nivel anterior (INT-3) ----------
 
 export function Trail({ view, model }: { view: View; model: Model }) {
+  if (view.l + view.g + view.c + view.p === '' && view.o === 0) return null;
   const back = { s: 'gastos', p: '', k: '', q: '', grp: '', by: '', o: 0, off: [] } as const;
   const steps = [
     { name: 'Todos los gastos', href: linkTo(view, { ...back, l: '', g: '', c: '' }) },
@@ -437,13 +509,3 @@ export function Trail({ view, model }: { view: View; model: Model }) {
 // ---------- Niveles del gasto ----------
 
 export const BY_NAMES: Record<By, string> = { class: 'Clases', group: 'Grupos', category: 'Categorías', payee: 'Beneficiarios' };
-
-// A qué vista lleva un elemento de un desglose.
-export function enter(view: View, model: Model, by: By, id: string): Partial<View> {
-  const reset = { by: '', o: 0, off: [] } as const;
-  if (id === OTHER) return { o: view.o + 1, by: view.by, off: [] };
-  if (by === 'class') return { ...reset, l: id };
-  if (by === 'group') return { ...reset, ...groupPath(id) };
-  if (by === 'category') return { ...reset, g: model.categories.find((item) => item.id === id)?.groupId ?? '', c: id };
-  return { ...reset, ...samePeriodAs(view), s: 'movimientos', p: id };
-}

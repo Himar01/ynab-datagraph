@@ -6,11 +6,13 @@ import type { Period, Slot } from './period.ts';
 export interface Money {
   full: (amount: number) => string;
   short: (amount: number) => string;
+  // Como `short`, con «+» delante de lo que sube.
+  signed: (amount: number) => string;
 }
 
 // Los importes llegan en milésimas. Con `hidden` no se muestra ninguno (CAL-8).
 export function moneyFormat(currency: CurrencyFormat | null, hidden: boolean): Money {
-  if (hidden) return { full: () => '•••', short: () => '•••' };
+  if (hidden) return { full: () => '•••', short: () => '•••', signed: () => '•••' };
   const base: Intl.NumberFormatOptions = currency
     ? { style: 'currency', currency: currency.iso_code, useGrouping: 'always' }
     : { useGrouping: 'always' };
@@ -20,6 +22,7 @@ export function moneyFormat(currency: CurrencyFormat | null, hidden: boolean): M
   return {
     full: (amount) => full.format(amount / 1000 + 0),
     short: (amount) => short.format(Math.round(amount / 1000) + 0),
+    signed: (amount) => `${Math.round(amount / 1000) > 0 ? '+' : ''}${short.format(Math.round(amount / 1000) + 0)}`,
   };
 }
 

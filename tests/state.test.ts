@@ -8,8 +8,8 @@ import type { View } from '../client/state.ts';
 test('INT-8: la vista se recupera igual desde la dirección', () => {
   const view: View = {
     s: 'gastos', n: 24, r: '2026-08-03.2026-08-17', xa: ['a1', 'a2'], xc: ['g1'],
-    tab: 'evo', v: 'lines', pct: 1, cmp: 'year', d: 31, q: 'café & té', ord: 'amount', grp: 'payee', l: 'A', g: 'g2', c: 'c3', p: '', by: 'payee', o: 1,
-    off: ['p1', 'other'], k: 'out', a: 'cuenta', t: ['gasto'],
+    tab: 'evo', v: 'lines', pct: 1, cmp: 'year', q: 'café & té', ord: 'amount', grp: 'payee', l: 'A', g: 'g2', c: 'c3', p: '', by: 'payee', o: 1,
+    off: ['p1', 'other'], k: 'out', a: 'cuenta', t: ['gasto'], det: 'group:g2~category:c3', dr: '2026-08-03.2026-08-03',
   };
   assert.deepEqual(readView(writeView(view)), view);
   assert.deepEqual(readView(writeView({ ...START, n: 0 })), { ...START, n: 0 });
@@ -25,7 +25,7 @@ test('INT-8: la dirección solo lleva lo que difiere de lo normal', () => {
 
 test('una dirección manipulada o antigua no rompe la app', () => {
   for (const hash of [
-    '', '#', '#s=nada&z=2026-01&m=2026-13&n=7&o=-1&by=x&k=y&tab=x&v=x&pct=2&cmp=x&d=32&ord=--date&grp=x', '#%%%', '#m=<script>&n=abc&o=1.5',
+    '', '#', '#s=nada&z=2026-01&m=2026-13&n=7&o=-1&by=x&k=y&tab=x&v=x&pct=2&cmp=x&det=x:1&dr=2026-08-03.2026-08-03&ord=--date&grp=x', '#%%%', '#m=<script>&n=abc&o=1.5',
     '#r=2026-08', '#r=2026-02-30.2026-03-01', '#r=2026-08-17.2026-08-03', '#r=2026-08-03.2026-08-17.x',
   ]) {
     assert.deepEqual(readView(hash), START, hash);

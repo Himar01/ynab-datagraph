@@ -78,19 +78,19 @@ test('AJU: solo la propia app puede guardar ajustes, y solo ajustes', async () =
   await withApp(async (call) => {
     const own = { 'content-type': 'application/json', origin: 'http://app.test:8080' };
     const save = (body: string, headers: Record<string, string> = own) => call('PUT', '/api/settings', undefined, { headers, body });
-    const good = JSON.stringify({ aside: ['g1'], classNames: { A: ' Necesario ', B: '' }, otro: 1 });
+    const good = JSON.stringify({ aside: ['g1'], classNames: { A: ' Necesario ', B: '' }, follow: ['c1', 'c1'], otro: 1 });
 
-    assert.deepEqual(JSON.parse((await call('GET', '/api/data')).body).settings, { aside: [], classNames: {} });
+    assert.deepEqual(JSON.parse((await call('GET', '/api/data')).body).settings, { aside: [], classNames: {}, follow: [] });
     assert.equal((await save(good, { ...own, origin: 'http://otra.test' })).status, 403);
     assert.equal((await save(good, { 'content-type': 'application/json' })).status, 403);
     assert.equal((await save(good, { ...own, 'content-type': 'text/plain' })).status, 403);
-    for (const bad of ['', '{}', 'null', '{"aside":["<b>"],"classNames":{}}', '{"aside":[],"classNames":{"A":7}}', '{"aside":[],"classNames":[]}']) {
+    for (const bad of ['', '{}', 'null', '{"aside":["<b>"],"classNames":{}}', '{"aside":[],"classNames":{"A":7}}', '{"aside":[],"classNames":[]}', '{"aside":[],"classNames":{},"follow":[1]}']) {
       assert.equal((await save(bad)).status, 400, bad);
     }
     assert.equal((await save(`{"aside":[],"classNames":{},"x":"${'x'.repeat(30_000)}"}`)).status, 400);
-    assert.deepEqual(JSON.parse((await call('GET', '/api/data')).body).settings, { aside: [], classNames: {} });
+    assert.deepEqual(JSON.parse((await call('GET', '/api/data')).body).settings, { aside: [], classNames: {}, follow: [] });
 
-    const saved = { aside: ['g1'], classNames: { A: 'Necesario' } };
+    const saved = { aside: ['g1'], classNames: { A: 'Necesario' }, follow: ['c1'] };
     assert.deepEqual(JSON.parse((await save(good)).body), saved);
     assert.deepEqual(JSON.parse((await call('GET', '/api/data')).body).settings, saved);
     for (const path of ['/api/data', '/api/overview', '/api/sync', '/']) {

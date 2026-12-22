@@ -8,6 +8,31 @@ import type { Slot } from './period.ts';
 import { colorOf } from './theme.ts';
 import type { Theme } from './theme.ts';
 
+// Lo que está abierto en el panel lateral: el gráfico lo resalta (INT-18). Sin `id` es la columna entera; sin `slots`, todas las fechas.
+export interface Mark {
+  id: string;
+  slots: number[] | null;
+}
+
+const FADED = 0.3;
+const opacity = (mark: Mark | null, id: string, index: number): number =>
+  mark === null || ((mark.id === '' || mark.id === id) && (mark.slots === null || mark.slots.includes(index))) ? 1 : FADED;
+
+// Con el identificador de su fecha, cada barra va de su sitio al nuevo cuando cambian las fechas (INT-24).
+const barData = (slots: Slot[], values: number[], id: string, mark: Mark | null) =>
+  values.map((value, index) => ({ id: slots[index]!.id, value, itemStyle: { opacity: opacity(mark, id, index) } }));
+
+// En los gráficos de líneas, una raya vertical en la fecha abierta.
+const markLine = (theme: Theme, mark: Mark | null, others: object[] = []) => ({
+  markLine: {
+    silent: true,
+    symbol: 'none',
+    animation: false,
+    label: { show: false },
+    data: [...others, ...(mark?.slots?.length === 1 ? [{ xAxis: mark.slots[0], lineStyle: { color: theme.text, type: 'solid', width: 1.5 } }] : [])],
+  },
+});
+
 const lineStyle = (points: number) => ({ type: 'line', symbol: 'circle', symbolSize: 8, showSymbol: points === 1 });
 
 const percentAxis = (axis: object & { axisLabel: object }, max?: number) => ({
@@ -54,7 +79,6 @@ const tooltipStyle = (theme: Theme) => ({
 
 function base(theme: Theme, labels: string[], money: Money, title: (index: number) => string, rows: (index: number) => TooltipRow[]) {
   return {
-    animationDuration: 250,
     textStyle: { fontFamily: 'system-ui, sans-serif', color: theme.muted },
     grid: { left: 4, right: 24, top: 16, bottom: 4, containLabel: true },
     tooltip: {
@@ -87,7 +111,7 @@ export interface SpendingStyle {
   share: boolean;
 }
 
-export function spendingOption(slots: Slot[], series: Series[], { lines, share }: SpendingStyle, theme: Theme, money: Money) {
+export function spendingOption(slots: Slot[], series: Series[], { lines, share }: SpendingStyle, mark: Mark | null, theme: Theme, money: Money) {
   const total = slots.map((_, index) => sum(series.map((item) => item.values[index]!)));
   const common = base(theme, slots.map(slotShort), money, (index) => slotLong(slots[index]!), (index) => {
     const rows: TooltipRow[] = series
@@ -114,17 +138,21 @@ export function spendingOption(slots: Slot[], series: Series[], { lines, share }
     ...common,
     ...(share && { yAxis: percentAxis(common.yAxis, lines ? undefined : 1) }),
     tooltip: { ...common.tooltip, ...(!lines && shadow) },
-    series: series.map((item) => {
+    series: series.map((item, position) => {
       const color = colorOf(theme, item.color);
-      const shared = { id: item.id, name: item.name, cursor: 'pointer', data: valuesOf(item), color };
+      const shared = { id: item.id, name: item.name, cursor: 'pointer', color };
       return lines
-        ? { ...shared, ...lineStyle(slots.length), triggerLineEvent: true, lineStyle: { width: 2.5 } }
-        : { ...shared, type: 'bar', stack: 'gasto', barMaxWidth: 90, itemStyle: { color, borderColor: theme.surface, borderWidth: 1 } };
+        ? {
+            ...shared, ...lineStyle(slots.length), data: valuesOf(item), triggerLineEvent: true,
+            lineStyle: { width: 2.5, opacity: mark === null || mark.id === '' || mark.id === item.id ? 1 : FADED },
+            ...(position === 0 && markLine(theme, mark)),
+          }
+        : { ...shared, type: 'bar', stack: 'gasto', barMaxWidth: 90, data: barData(slots, valuesOf(item), item.id, mark), itemStyle: { color, borderColor: theme.surface, borderWidth: 1 } };
     }),
   };
 }
 
-export function paceOption(pace: Pace, thisMonth: string, theme: Theme, money: Money) {
+export function paceOption(pace: Pace, thisMonth: string, mark: Mark | null, theme: Theme, money: Money) {
   const { current, average } = pace;
   const main = theme.series[0]!;
   const common = base(
@@ -149,14 +177,14 @@ export function paceOption(pace: Pace, thisMonth: string, theme: Theme, money: M
       axisLabel: { ...common.xAxis.axisLabel, interval: (index: number) => index === 0 || (index + 1) % 5 === 0 },
     },
     series: [
-      { ...line, id: 'average', name: 'Lo habitual', data: average, color: theme.muted, lineStyle: { width: 2, type: [6, 4] } },
+      { ...line, id: 'average', name: 'Lo habitual', data: average, color: theme.muted, lineStyle: { width: 2, type: [6, 4] }, ...markLine(theme, mark) },
       { ...line, id: 'current', name: thisMonth, data: current, color: main, lineStyle: { width: 3 }, areaStyle: { opacity: 0.12 }, z: 3 },
     ],
   };
 }
 
 // Con `split`, lo que se tiene y lo que se debe van por separado (PAT-1).
-export function netWorthOption(slots: Slot[], accounts: AccountSeries[], total: number[], split: boolean, theme: Theme, money: Money) {
+export function netWorthOption(slots: Slot[], accounts: AccountSeries[], total: number[], split: boolean, mark: Mark | null, theme: Theme, money: Money) {
   const main = theme.series[0]!;
   const part = (sign: 1 | -1): number[] =>
     slots.map((_, index) => sum(accounts.map((account) => account.values[index]!).filter((value) => value * sign > 0)));
@@ -184,8 +212,8 @@ export function netWorthOption(slots: Slot[], accounts: AccountSeries[], total: 
     series: [
       ...(split
         ? [
-            { id: 'owned', name: 'Lo que tienes', type: 'bar', stack: 'patrimonio', barMaxWidth: 60, data: owned, color: theme.series[2]! },
-            { id: 'owed', name: 'Lo que debes', type: 'bar', stack: 'patrimonio', barMaxWidth: 60, data: owed, color: theme.series[1]! },
+            { id: 'owned', name: 'Lo que tienes', type: 'bar', stack: 'patrimonio', barMaxWidth: 60, data: barData(slots, owned, 'owned', mark), color: theme.series[2]! },
+            { id: 'owed', name: 'Lo que debes', type: 'bar', stack: 'patrimonio', barMaxWidth: 60, data: barData(slots, owed, 'owed', mark), color: theme.series[1]! },
           ]
         : []),
       {
@@ -195,6 +223,7 @@ export function netWorthOption(slots: Slot[], accounts: AccountSeries[], total: 
         color: main,
         lineStyle: { width: 3 },
         ...(!split && !closeUp && { areaStyle: { opacity: 0.12 } }),
+        ...markLine(theme, mark),
       },
     ],
   };
@@ -226,9 +255,8 @@ const sliceTooltip = (theme: Theme, slices: Slice[], money: Money) => ({
   },
 });
 
-export function donutOption(slices: Slice[], theme: Theme, money: Money) {
+export function donutOption(slices: Slice[], mark: Mark | null, theme: Theme, money: Money) {
   return {
-    animationDuration: 250,
     tooltip: sliceTooltip(theme, slices, money),
     title: {
       text: money.short(sum(slices.map((slice) => slice.amount))),
@@ -245,15 +273,14 @@ export function donutOption(slices: Slice[], theme: Theme, money: Money) {
         label: { show: false },
         itemStyle: { borderColor: theme.surface, borderWidth: 2 },
         emphasis: { scale: false },
-        data: slices.map((slice) => ({ id: slice.id, name: slice.name, value: slice.amount, itemStyle: { color: colorOf(theme, slice.color) } })),
+        data: slices.map((slice) => ({ id: slice.id, name: slice.name, value: slice.amount, itemStyle: { color: colorOf(theme, slice.color), opacity: opacity(mark, slice.id, 0) } })),
       },
     ],
   };
 }
 
-export function mosaicOption(slices: Slice[], theme: Theme, money: Money) {
+export function mosaicOption(slices: Slice[], mark: Mark | null, theme: Theme, money: Money) {
   return {
-    animationDuration: 250,
     tooltip: sliceTooltip(theme, slices, money),
     series: [
       {
@@ -269,12 +296,14 @@ export function mosaicOption(slices: Slice[], theme: Theme, money: Money) {
         itemStyle: { borderColor: theme.surface, gapWidth: 2, borderWidth: 0 },
         data: slices.map((slice) => {
           const color = colorOf(theme, slice.color);
+          const shown = opacity(mark, slice.id, 0) === 1;
           return {
             id: slice.id,
             name: slice.name,
             value: slice.amount,
-            itemStyle: { color },
-            label: { color: inkOn(color), fontSize: 13, lineHeight: 18, overflow: 'truncate', formatter: `${slice.name}\n${money.short(slice.amount)}` },
+            // En los mosaicos, `opacity` apaga las letras pero no el recuadro: la transparencia va en el propio color.
+            itemStyle: { color: shown ? color : `${color}4d` },
+            label: { color: shown ? inkOn(color) : theme.text, fontSize: 13, lineHeight: 18, overflow: 'truncate', formatter: `${slice.name}\n${money.short(slice.amount)}` },
           };
         }),
       },
@@ -284,7 +313,7 @@ export function mosaicOption(slices: Slice[], theme: Theme, money: Money) {
 
 // ---------- Flujo ----------
 
-export function incomeOption(slots: Slot[], flow: MonthFlow, theme: Theme, money: Money) {
+export function incomeOption(slots: Slot[], flow: MonthFlow, mark: Mark | null, theme: Theme, money: Money) {
   const [income, spending] = [theme.series[2]!, theme.series[1]!];
   const common = base(theme, slots.map(slotShort), money, (index) => slotLong(slots[index]!), (index) => [
     { color: income, name: 'Ingresos', value: money.full(flow.income[index]!) },
@@ -296,14 +325,14 @@ export function incomeOption(slots: Slot[], flow: MonthFlow, theme: Theme, money
   return {
     ...common,
     series: [
-      { ...bar, id: 'in', data: flow.income, color: income },
-      { ...bar, id: 'out', data: flow.spending, color: spending },
+      { ...bar, id: 'in', data: barData(slots, flow.income, 'in', mark), color: income },
+      { ...bar, id: 'out', data: barData(slots, flow.spending, 'out', mark), color: spending },
       { ...lineStyle(slots.length), id: 'net', data: flow.net, color: theme.text, silent: true, lineStyle: { width: 2 } },
     ],
   };
 }
 
-export function rateOption(slots: Slot[], rates: (number | null)[], overall: number | null, theme: Theme, money: Money) {
+export function rateOption(slots: Slot[], rates: (number | null)[], overall: number | null, mark: Mark | null, theme: Theme, money: Money) {
   const color = theme.series[2]!;
   const text = (rate: number | null): string => (rate === null ? 'Sin ingresos' : percent(rate));
   const common = base(theme, slots.map(slotShort), money, (index) => slotLong(slots[index]!), (index) => [
@@ -322,21 +351,13 @@ export function rateOption(slots: Slot[], rates: (number | null)[], overall: num
         color,
         lineStyle: { width: 3 },
         areaStyle: { opacity: 0.12 },
-        ...(overall !== null && {
-          markLine: {
-            silent: true,
-            symbol: 'none',
-            lineStyle: { color: theme.muted, type: [6, 4], width: 1.5 },
-            label: { show: false },
-            data: [{ yAxis: Math.max(-1, overall) }],
-          },
-        }),
+        ...markLine(theme, mark, overall === null ? [] : [{ yAxis: Math.max(-1, overall), lineStyle: { color: theme.muted, type: [6, 4], width: 1.5 } }]),
       },
     ],
   };
 }
 
-export function pathOption(path: { from: Stream[]; to: Stream[]; total: number }, colors: Map<string, string>, narrow: boolean, theme: Theme, money: Money) {
+export function pathOption(path: { from: Stream[]; to: Stream[]; total: number }, colors: Map<string, string>, chosen: string, narrow: boolean, theme: Theme, money: Money) {
   const nodes = [
     ...path.from.map((item) => ({ ...item, side: 'from' })),
     ...path.to.map((item) => ({ ...item, side: 'to' })),
@@ -344,8 +365,8 @@ export function pathOption(path: { from: Stream[]; to: Stream[]; total: number }
   const nameFor = (side: string, id: string): string => `${side}:${id}`;
   const shown = (name: string) => nodes.find((node) => nameFor(node.side, node.id) === name);
   const center = 'center:';
+  const faded = (id: string): boolean => chosen !== '' && chosen !== id;
   return {
-    animationDuration: 250,
     tooltip: {
       trigger: 'item',
       ...tooltipStyle(theme),
@@ -388,13 +409,13 @@ export function pathOption(path: { from: Stream[]; to: Stream[]; total: number }
         data: [
           ...nodes.map((node) => ({
             name: nameFor(node.side, node.id),
-            itemStyle: { color: colors.get(node.id) ?? theme.other, borderWidth: 0 },
+            itemStyle: { color: colors.get(node.id) ?? theme.other, borderWidth: 0, opacity: faded(node.id) ? FADED : 1 },
           })),
           { name: center, itemStyle: { color: theme.text, borderWidth: 0 } },
         ],
         links: [
-          ...path.from.map((item) => ({ source: nameFor('from', item.id), target: center, value: item.amount, lineStyle: { color: 'source' } })),
-          ...path.to.map((item) => ({ source: center, target: nameFor('to', item.id), value: item.amount })),
+          ...path.from.map((item) => ({ source: nameFor('from', item.id), target: center, value: item.amount, lineStyle: { color: 'source', opacity: faded(item.id) ? 0.12 : 0.35 } })),
+          ...path.to.map((item) => ({ source: center, target: nameFor('to', item.id), value: item.amount, lineStyle: { opacity: faded(item.id) ? 0.12 : 0.35 } })),
         ],
       },
     ],

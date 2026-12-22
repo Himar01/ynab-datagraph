@@ -9,6 +9,7 @@ import type { OverviewResponse } from './api.ts';
 import { applyFilters, inPeriod, openDataset } from './calc.ts';
 import type { Model } from './calc.ts';
 import { agoText, changesText, dateTime, moneyFormat } from './format.ts';
+import { Panel } from './Panel.tsx';
 import { FilterBar, Tabs } from './parts.tsx';
 import { monthOf, slotsOf } from './period.ts';
 import { APPEARANCE_NAMES, Ajustes } from './sections/Ajustes.tsx';
@@ -16,7 +17,7 @@ import { Flujo } from './sections/Flujo.tsx';
 import { Gastos, spendingTabs } from './sections/Gastos.tsx';
 import { Historial } from './sections/Historial.tsx';
 import { Movimientos } from './sections/Movimientos.tsx';
-import { Patrimonio, accountProblems } from './sections/Patrimonio.tsx';
+import { Patrimonio, accountProblems, worthTabs } from './sections/Patrimonio.tsx';
 import { Registro } from './sections/Registro.tsx';
 import { Resumen } from './sections/Resumen.tsx';
 import { LOCAL, SETTINGS_TABS, periodOf } from './state.ts';
@@ -190,6 +191,8 @@ function Body({ model, overview, money, onSave }: BodyProps): ReactNode {
   const inside = useMemo(() => inPeriod(flows, period), [flows, period]);
   const props = { model, view, money, period, month: monthOf(period.to), slots, flows, inside };
 
+  const content = useRef<HTMLDivElement>(null);
+
   // Al cambiar de sección o de nivel, el teclado y los lectores de pantalla siguen en el título nuevo.
   const place = [view.s, view.l, view.g, view.c, view.p, view.o].join();
   const previous = useRef(place);
@@ -205,7 +208,7 @@ function Body({ model, overview, money, onSave }: BodyProps): ReactNode {
     return (
       <>
         <Tabs label="Apartados de Ajustes" tabs={settingsTabs(view)} />
-        <div className="under-tabs">
+        <div key={view.tab} className="under-tabs appear">
           {view.tab === '' && <Historial syncedAt={overview.sync.syncedAt!} money={money} />}
           {view.tab === 'mov' && <Registro overview={overview} context={props} />}
           {view.tab === 'own' && <Ajustes model={model} onSave={onSave} />}
@@ -216,18 +219,17 @@ function Body({ model, overview, money, onSave }: BodyProps): ReactNode {
   return (
     <>
       <FilterBar context={props} />
-      {view.s === 'resumen' && <Resumen {...props} />}
-      {view.s === 'gastos' && (
-        <>
-          <Tabs label="Formas de ver los gastos" tabs={spendingTabs(view)} />
-          <div className="under-tabs">
-            <Gastos {...props} />
-          </div>
-        </>
-      )}
-      {view.s === 'flujo' && <Flujo {...props} />}
-      {view.s === 'patrimonio' && <Patrimonio {...props} overview={overview} />}
-      {view.s === 'movimientos' && <Movimientos {...props} />}
+      {view.s === 'gastos' && <Tabs label="Formas de ver los gastos" tabs={spendingTabs(view)} />}
+      {view.s === 'patrimonio' && <Tabs label="Formas de ver el patrimonio" tabs={worthTabs(view)} />}
+      {/* Con otra clave, lo nuevo aparece poco a poco y en su sitio (INT-24). */}
+      <div key={`${view.s} ${view.tab}`} ref={content} className="content appear">
+        {view.s === 'resumen' && <Resumen {...props} />}
+        {view.s === 'gastos' && <Gastos {...props} />}
+        {view.s === 'flujo' && <Flujo {...props} />}
+        {view.s === 'patrimonio' && <Patrimonio {...props} overview={overview} onSave={onSave} />}
+        {view.s === 'movimientos' && <Movimientos {...props} />}
+      </div>
+      <Panel {...props} content={content} syncedAt={overview.sync.syncedAt!} />
     </>
   );
 }

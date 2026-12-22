@@ -10,6 +10,8 @@ export interface Settings {
   aside: string[];
   // Nombre de cada clase, por su letra (AJU-2).
   classNames: Record<string, string>;
+  // Categorías que se siguen en Patrimonio (PAT-5). Vacío: las que más disponible tienen.
+  follow: string[];
 }
 
 const MAX_ITEMS = 200;
@@ -25,7 +27,7 @@ export class SettingsStore {
 
   read(): Settings {
     const row = this.#db.prepare('SELECT value FROM settings WHERE id = 1').get() as { value: string } | undefined;
-    return row === undefined ? { aside: [], classNames: {} } : checkSettings(JSON.parse(row.value));
+    return row === undefined ? { aside: [], classNames: {}, follow: [] } : checkSettings(JSON.parse(row.value));
   }
 
   save(value: unknown): Settings {
@@ -41,18 +43,22 @@ export class SettingsStore {
   }
 }
 
+const isIdList = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.length <= MAX_ITEMS && value.every((id) => typeof id === 'string' && /^[\w-]{1,64}$/.test(id));
+
 // Devuelve solo los campos conocidos: lo demás no se guarda.
 export function checkSettings(value: unknown): Settings {
-  const { aside, classNames } = (value ?? {}) as Record<string, unknown>;
+  // Los guardados antes de la v0.9 no tienen `follow`.
+  const { aside, classNames, follow = [] } = (value ?? {}) as Record<string, unknown>;
   const invalid = new VisibleError('Los ajustes no tienen el formato esperado.');
-  if (!Array.isArray(aside) || aside.length > MAX_ITEMS) throw invalid;
-  if (!aside.every((id) => typeof id === 'string' && /^[\w-]{1,64}$/.test(id))) throw invalid;
+  if (!isIdList(aside) || !isIdList(follow)) throw invalid;
   if (typeof classNames !== 'object' || classNames === null || Array.isArray(classNames)) throw invalid;
   const names = Object.entries(classNames);
   if (names.length > MAX_ITEMS) throw invalid;
   if (!names.every(([letter, name]) => /^\p{L}{1,3}$/u.test(letter) && typeof name === 'string' && name.length <= MAX_NAME)) throw invalid;
   return {
-    aside: [...new Set(aside as string[])],
+    aside: [...new Set(aside)],
+    follow: [...new Set(follow)],
     classNames: Object.fromEntries(names.map(([letter, name]) => [letter, (name as string).trim()]).filter(([, name]) => name !== '')),
   };
 }
