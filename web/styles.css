@@ -371,9 +371,13 @@ button.row:hover .track, .row[aria-expanded="true"] .track { background: var(--l
 .progress h2 { margin: 0; overflow-wrap: anywhere; }
 .progress article > p { grid-column: 1 / -1; }
 .progress article > .amount { font-size: 1.6rem; font-weight: 650; line-height: 1.2; }
-.stairs { grid-column: 1 / -1; display: flex; height: 14rem; margin-top: 1.5rem; padding-bottom: 1.6rem; }
+.stairs { position: relative; grid-column: 1 / -1; display: flex; height: 14rem; margin-top: 1.5rem; padding-bottom: 1.6rem; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .stairs button { position: relative; flex: 1; height: 100%; min-height: 0; padding: 0; border: 0; border-radius: 0.4rem; }
-.stairs button:hover { background: var(--soft); }
+.stairs .seen { background: var(--soft); }
+.hint { position: absolute; z-index: 4; top: 0; width: 13rem; padding: 0.6rem 0.75rem; border: 1px solid var(--line); border-radius: 0.6rem; background: var(--surface); box-shadow: 0 10px 30px rgb(0 0 0 / 0.2); font-size: 0.875rem; pointer-events: none; transition: left 0.12s ease-out; animation: appear 0.12s ease-out; }
+.hint.above { top: auto; bottom: calc(100% + 0.4rem); }
+.hint dl { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.15rem 0.75rem; margin: 0; }
+.hint dd { margin: 0; font-weight: 600; text-align: right; }
 .stairs button[aria-expanded="true"] { background: var(--soft); box-shadow: inset 0 0 0 2px var(--text); }
 .stairs i { position: absolute; left: 14%; right: 14%; min-height: 3px; border-radius: 0.2rem; background-color: var(--data); animation: stand 0.26s ease-out; transition: height 0.26s cubic-bezier(0.2, 0.7, 0.2, 1), bottom 0.26s cubic-bezier(0.2, 0.7, 0.2, 1); }
 .stairs .down { background-color: var(--bad); }

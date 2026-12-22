@@ -1,6 +1,7 @@
 // Cómo sube o baja cada mes el disponible de las categorías que se siguen (PAT-5 a PAT-7).
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { PointerEvent } from 'react';
 
 import type { Settings } from '../../server/settings.ts';
 import { averageChange, byClass, followedCategories, planCategories, progressOf, sum, toggle } from '../calc.ts';
@@ -129,6 +130,7 @@ function Category({ id, name, steps, asTotal, model, view, money }: { id: string
   // Si nunca cambia, va a media altura.
   const at = (amount: number): number => (height === 0 ? HEIGHT / 2 : ((amount - low) / height) * HEIGHT);
   const level: Level = { kind: 'plan', id };
+  const { box, spot, hide, ...pointer } = useSpot();
 
   return (
     <article>
@@ -143,7 +145,8 @@ function Category({ id, name, steps, asTotal, model, view, money }: { id: string
           {mean !== null && ` · media ${money.signed(mean)} al mes`}
         </span>
       </p>
-      <div className="stairs">
+      <div ref={box} className="stairs" {...pointer}>
+        {spot && steps[spot.index] && <Hint step={steps[spot.index]!} spot={spot} ongoing={steps[spot.index]!.month === model.current} money={money} />}
         {steps.map((step, index) => {
           const start = asTotal ? 0 : step.from;
           const [bottom, top] = [at(Math.min(start, step.available)), at(Math.max(start, step.available))];
@@ -155,10 +158,13 @@ function Category({ id, name, steps, asTotal, model, view, money }: { id: string
             <button
               key={step.month}
               type="button"
+              className={spot?.index === index ? 'seen' : undefined}
               aria-expanded={isOpen(view, [level], scope)}
               aria-label={`${longMonth(step.month)}: ${money.short(step.available)} disponibles, cambio ${money.signed(step.change)}`}
-              title={`${longMonth(step.month)}: ${money.short(step.available)}`}
-              onClick={() => openDetail([level], scope)}
+              onClick={() => {
+                hide();
+                openDetail([level], scope);
+              }}
             >
               <i className={step.month === model.current ? `${kind} ongoing` : kind} style={{ bottom: `${bottom}%`, height: `${top - bottom}%` }} />
               {!asTotal && index < steps.length - 1 && <u style={{ bottom: `${at(step.available)}%` }} />}
@@ -169,5 +175,74 @@ function Category({ id, name, steps, asTotal, model, view, money }: { id: string
         })}
       </div>
     </article>
+  );
+}
+
+// ---------- Datos del mes por el que se pasa ----------
+
+interface Spot {
+  index: number;
+  // Centro y mitad del ancho de la columna, dentro del dibujo.
+  center: number;
+  half: number;
+  // Si hay sitio, los datos van al lado de la columna; si no, encima del dibujo.
+  side: 'left' | 'right' | 'above';
+}
+
+// Ancho del dibujo en el que caben los datos a un lado de cualquier columna.
+const ROOMY = 460;
+
+// Mes que está bajo el cursor o el dedo. Con el dedo se queda puesto hasta tocar en otro sitio.
+function useSpot() {
+  const box = useRef<HTMLDivElement>(null);
+  const [spot, setSpot] = useState<Spot | null>(null);
+  const hide = () => setSpot(null);
+
+  useEffect(() => {
+    if (spot === null) return;
+    const outside = (event: Event) => {
+      if (!box.current!.contains(event.target as Node)) hide();
+    };
+    document.addEventListener('pointerdown', outside);
+    return () => document.removeEventListener('pointerdown', outside);
+  }, [spot === null]);
+
+  const find = ({ clientX }: PointerEvent) => {
+    const area = box.current!.getBoundingClientRect();
+    const columns = [...box.current!.querySelectorAll('button')].map((column) => column.getBoundingClientRect());
+    const index = columns.findIndex(({ left, right }) => clientX >= left && clientX < right);
+    if (index < 0) return;
+    const { left, width } = columns[index]!;
+    const center = left - area.left + width / 2;
+    setSpot({ index, center, half: width / 2, side: area.width < ROOMY ? 'above' : center < area.width / 2 ? 'right' : 'left' });
+  };
+  return {
+    box,
+    spot,
+    hide,
+    onPointerDown: find,
+    onPointerMove: find,
+    onPointerLeave: (event: PointerEvent) => event.pointerType === 'mouse' && hide(),
+    // El dedo ha empezado a mover la página.
+    onPointerCancel: hide,
+  };
+}
+
+function Hint({ step, spot: { center, half, side }, ongoing, money }: { step: Step; spot: Spot; ongoing: boolean; money: Money }) {
+  const left = side === 'above' ? `clamp(0px, ${center}px - 6.5rem, 100% - 13rem)` : side === 'right' ? center + half + 6 : `calc(${center - half - 6}px - 13rem)`;
+  return (
+    <div className={`hint tooltip ${side === 'above' ? 'above' : ''}`} style={{ left }} aria-hidden="true">
+      <p>{longMonth(step.month)}{ongoing && ', en curso'}</p>
+      <dl>
+        <dt>{step.assigned < 0 ? 'Quitado' : 'Asignado'}</dt>
+        <dd>{money.signed(step.assigned)}</dd>
+        <dt>{step.spent < 0 ? 'Entrado' : 'Gastado'}</dt>
+        <dd>{money.signed(0 - step.spent)}</dd>
+        <dt>Cambio del mes</dt>
+        <dd className={tone(step.change)}>{money.signed(step.change)}</dd>
+        <dt>Total disponible</dt>
+        <dd>{money.short(step.available)}</dd>
+      </dl>
+    </div>
   );
 }
