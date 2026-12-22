@@ -26,7 +26,7 @@ async function withApp(work: (call: (method: string, path: string, host?: string
   const reader = openReader(folder.path('test.sqlite'));
   const sync = new SyncService(writer, new DemoSource());
   await sync.sync();
-  const server = createApp({ reader, sync, auth: null, allowedHosts: ['app.test:8080'], webDir });
+  const server = createApp({ reader, sync, auth: null, allowedHosts: ['app.test:8080'], webDir, version: 'v1.2' });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
   const { port } = server.address() as AddressInfo;
 
@@ -64,6 +64,7 @@ test('sirve la página y el resumen con datos', async () => {
     const data = JSON.parse((await call('GET', '/api/overview')).body);
     assert.equal(data.mode, 'demo');
     assert.equal(data.accounts.length, 4);
+    assert.equal(data.version, 'v1.2');
   });
 });
 

@@ -5,6 +5,8 @@ import type { SyncStatus } from '../server/sync.ts';
 export interface OverviewResponse extends Overview {
   mode: 'demo' | 'ynab';
   connected: boolean;
+  // null si no se ha desplegado desde un paquete.
+  version: string | null;
   sync: SyncStatus;
 }
 

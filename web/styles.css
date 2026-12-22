@@ -79,6 +79,9 @@ button.link { padding: 0; border: 0; border-radius: 0.25rem; color: var(--muted)
   border-right: 1px solid var(--line);
 }
 .main-nav p { padding: 0 0.75rem 1.25rem; font-weight: 700; }
+/* En el móvil no hay título en el menú: la versión va al final de la página. */
+.version { display: block; font-weight: 400; }
+footer { display: none; }
 .main-nav a {
   display: flex;
   align-items: center;
@@ -247,6 +250,8 @@ thead th { color: var(--muted); }
     background: var(--surface);
   }
   .main-nav p { display: none; }
+  footer { display: block; margin-top: 2rem; color: var(--muted); font-size: 0.875rem; }
+  footer .version { display: inline; }
   .main-nav a { flex: 1; flex-direction: column; justify-content: center; gap: 0.1rem; min-height: 3.1rem; padding: 0.25rem 0; font-size: 0.75rem; }
   header { flex-wrap: nowrap; }
   header > div { flex: none; }

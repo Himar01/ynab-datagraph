@@ -16,6 +16,7 @@ export interface AppParts {
   auth: YnabAuth | null;
   allowedHosts: string[];
   webDir: string;
+  version: string | null;
 }
 
 const CONTENT_TYPES: Record<string, string> = {
@@ -87,6 +88,7 @@ async function handle(
       return sendJson(response, {
         mode: parts.auth === null ? 'demo' : 'ynab',
         connected: parts.auth?.connected ?? true,
+        version: parts.version,
         sync: parts.sync.status(),
         ...overview(parts.reader),
       });

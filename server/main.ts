@@ -6,6 +6,7 @@ import { openReader, openWriter } from './db.ts';
 import { DemoSource } from './demo.ts';
 import { createApp } from './http.ts';
 import { SyncService, YnabSource } from './sync.ts';
+import { readVersion } from './version.ts';
 import { YnabAuth } from './ynab/oauth.ts';
 import { YnabReader } from './ynab/read-client.ts';
 
@@ -31,8 +32,10 @@ const source =
       );
 const sync = new SyncService(writer, source);
 
-const server = createApp({ reader, sync, auth, allowedHosts: config.allowedHosts, webDir: config.webDir });
+const version = readVersion();
+const server = createApp({ reader, sync, auth, allowedHosts: config.allowedHosts, webDir: config.webDir, version });
 server.listen(config.port, config.host, () => {
+  console.log(`YNAB Datagraph ${version ?? 'en desarrollo'}`);
   console.log(`Escuchando en http://${config.host}:${config.port} (${config.ynab === null ? 'datos ficticios' : 'YNAB'})`);
 });
 

@@ -76,10 +76,11 @@ function App() {
   }
 
   const problems = [error ?? overview?.sync.error, ...(overview ? accountProblems(overview, money) : [])].filter(Boolean);
+  const version = overview && <small className="version">{overview.version ?? 'En desarrollo'}</small>;
   return (
     <div className="app">
       <nav className="main-nav" aria-label="Secciones">
-        <p>YNAB Datagraph</p>
+        <p>YNAB Datagraph {version}</p>
         {SECTIONS.map((section) => (
           <a key={section} href={linkTo(view, { ...LOCAL, s: section })} aria-current={view.s === section ? 'page' : undefined}>
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -121,6 +122,7 @@ function App() {
         ))}
 
         {overview?.sync.syncedAt && model && <Body model={model} overview={overview} money={money} />}
+        {version && <footer>YNAB Datagraph {version}</footer>}
       </main>
     </div>
   );
