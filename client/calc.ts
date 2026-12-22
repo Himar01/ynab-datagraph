@@ -575,13 +575,22 @@ export const savingsRate = (income: number, spending: number): number | null => 
 export interface Stream {
   id: string;
   name: string;
-  // La clase, si es un grupo.
+  // El nombre de su clase, si es un grupo.
   klass?: string;
+  // La clase por la que pasa.
+  classId?: string;
   amount: number;
 }
 
-// De dónde sale el dinero y adónde va. Los dos lados suman lo mismo (FLU-3).
-export function moneyPath(model: Model, inside: Flow[]): { from: Stream[]; to: Stream[]; total: number } {
+export interface MoneyPath {
+  from: Stream[];
+  classes: Stream[];
+  to: Stream[];
+  total: number;
+}
+
+// De dónde sale el dinero, por qué clases pasa y adónde va. Los dos lados suman lo mismo (FLU-3).
+export function moneyPath(model: Model, inside: Flow[]): MoneyPath {
   const income = sum(inside.filter((flow) => flow.isIncome).map((flow) => flow.amount));
   const byGroup = new Map<string, number>();
   for (const flow of inside) if (!flow.isIncome) byGroup.set(flow.groupId, (byGroup.get(flow.groupId) ?? 0) + flow.amount);
@@ -589,14 +598,23 @@ export function moneyPath(model: Model, inside: Flow[]): { from: Stream[]; to: S
     .map(([id, amount]) => ({ id, name: nameOf(model, 'group', id), amount }))
     .sort((a, b) => b.amount - a.amount);
   const returned = groups.filter((group) => group.amount < 0).map((group) => ({ ...group, amount: 0 - group.amount }));
-  const to: Stream[] = withClass(model, groups.filter((group) => group.amount > 0), (group) => group.amount);
+  // Lo que va aparte no es gasto de su clase: va directo, igual que lo que no tiene clase.
+  const isAside = ({ id }: { id: string }): boolean => model.settings.aside.includes(id);
+  const spent = groups.filter((group) => group.amount > 0);
+  const parts = byClassAmount(model, spent.filter((group) => !isAside(group)), (group) => group.amount);
+  const hasStep = (part: ClassPart<unknown>): boolean => part.name !== '' && part.id !== NONE;
+  const classes = parts.filter(hasStep).map(({ id, name, items }) => ({ id, name, amount: sum(items.map((group) => group.amount)) }));
+  const to: Stream[] = [
+    ...parts.flatMap((part) => part.items.map((group) => ({ ...group, klass: part.name, ...(hasStep(part) && { classId: part.id }) }))),
+    ...withClass(model, spent.filter(isAside), (group) => group.amount),
+  ];
   const from: Stream[] = income > 0 ? [{ id: 'income', name: 'Ingresos', amount: income }] : [];
   if (returned.length > 0) from.push({ id: 'returned', name: 'Devoluciones', amount: sum(returned.map((group) => group.amount)) });
   const left = sum(from.map((item) => item.amount)) - sum(to.map((item) => item.amount)) + Math.min(0, income);
   if (left > 0) to.push({ id: 'left', name: 'Queda sin gastar', amount: left });
   if (left < 0) from.push({ id: 'before', name: 'De lo que ya tenías', amount: 0 - left });
   if (income < 0) to.push({ id: 'income', name: 'Ingresos corregidos', amount: 0 - income });
-  return { from, to, total: sum(to.map((item) => item.amount)) };
+  return { from, classes, to, total: sum(to.map((item) => item.amount)) };
 }
 
 export interface TableRow {

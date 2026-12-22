@@ -1,9 +1,10 @@
 // Aspecto de cada gráfico en ECharts.
 
-import type { AccountSeries, MonthFlow, Pace, Series, Stream } from './calc.ts';
+import type { AccountSeries, MoneyPath, MonthFlow, Pace, Series, Stream } from './calc.ts';
 import { shareOf, sum } from './calc.ts';
 import { percent, slotLong, slotShort } from './format.ts';
 import type { Money } from './format.ts';
+import { placeBars } from './path.ts';
 import type { Slot } from './period.ts';
 import { colorOf } from './theme.ts';
 import type { Theme } from './theme.ts';
@@ -382,30 +383,139 @@ export function rateOption(slots: Slot[], rates: (number | null)[], overall: num
   };
 }
 
-export function pathOption(path: { from: Stream[]; to: Stream[]; total: number }, colors: Map<string, string>, chosen: string, narrow: boolean, theme: Theme, money: Money) {
-  const nodes = [
-    ...path.from.map((item) => ({ ...item, side: 'from' })),
-    ...path.to.map((item) => ({ ...item, side: 'to' })),
-  ];
-  const nameFor = (side: string, id: string): string => `${side}:${id}`;
-  const shown = (name: string) => nodes.find((node) => nameFor(node.side, node.id) === name);
-  const center = 'center:';
-  // El primer grupo de cada clase lleva encima el nombre de la clase. Los corchetes son órdenes para el gráfico.
-  const classTitle = (node: Stream): string => {
-    const before = path.to[path.to.findIndex((item) => item.id === node.id) - 1];
-    return node.klass && node.klass !== before?.klass ? `{klass|${node.klass.replace(/[{}|]/g, ' ')}}\n` : '';
+// ---------- Recorrido del dinero (FLU-3) ----------
+
+const LINE = 16;
+// Por encima y por debajo del dibujo.
+const MARGIN = 8;
+const HUB = 'hub:';
+
+const FONT = 'system-ui, sans-serif';
+
+// Se mide de verdad: un dibujo en el nombre ocupa como dos o tres letras.
+let ruler: CanvasRenderingContext2D | null = null;
+function widthOf(text: string): number {
+  ruler ??= document.createElement('canvas').getContext('2d')!;
+  ruler.font = `700 13px ${FONT}`;
+  return ruler.measureText(text).width;
+}
+
+// Un nombre en tantas líneas como haga falta, cortando por los espacios.
+function wrap(name: string, width: number): string[] {
+  const lines: string[] = [];
+  for (const word of name.split(' ')) {
+    const last = lines.at(-1);
+    if (last !== undefined && widthOf(`${last} ${word}`) <= width) lines[lines.length - 1] = `${last} ${word}`;
+    else lines.push(word);
+  }
+  return lines;
+}
+
+// `chosen` es la barra abierta en el panel: «to:g1», «class:A», «from:income»… Vacío, ninguna.
+export function pathChart(path: MoneyPath, colors: Map<string, string>, chosen: string, narrow: boolean, theme: Theme, money: Money): { option: object; height: number } {
+  // Con varios orígenes hace falta una barra que los junte.
+  const hub = path.from.length > 1;
+  const start = hub ? HUB : `from:${path.from[0]?.id}`;
+  // En el móvil no caben cuatro columnas con texto. Los orígenes ya se dicen encima del gráfico.
+  const bareFrom = hub && narrow;
+  const [endWidth, midWidth] = narrow ? [116, 80] : [215, hub ? 130 : 160];
+  const endLines = (item: Stream): string[] => wrap(item.name, endWidth);
+  const midLines = (item: Stream): string[] => wrap(item.name, midWidth);
+  // Los grupos que no pasan por su clase la llevan escrita encima.
+  const title = (item: Stream): string => (item.classId ? '' : (item.klass ?? ''));
+
+  const midHeight = (item: Stream): number => (midLines(item).length + 1) * LINE;
+  const endHeight = (item: Stream): number => {
+    const own = (endLines(item).length + 1 + (title(item) ? 1 : 0)) * LINE;
+    const alone = item.classId !== undefined && path.to.filter((other) => other.classId === item.classId).length === 1;
+    return alone ? Math.max(own, midHeight(path.classes.find((part) => part.id === item.classId)!)) : own;
   };
-  const faded = (id: string): boolean => chosen !== '' && chosen !== id;
-  return {
+  // Los textos caben siempre, con al menos 120 píxeles de más para las barras.
+  const height = Math.max(300, 120 + sum(path.to.map((item) => endHeight(item) + 14)));
+  const inner = height - 2 * MARGIN;
+  const { scale, tops } = placeBars(
+    [
+      path.to.map((item) => ({ amount: item.amount, label: endHeight(item), part: item.classId ?? item.id })),
+      path.from.map((item) => ({ amount: item.amount, label: bareFrom ? 0 : midHeight(item), part: item.id })),
+    ],
+    inner,
+  );
+  const [ends, starts] = tops as [number[], number[]];
+  const full = path.total * scale;
+  // Cada clase, a la altura de sus grupos.
+  const classTop = ({ id, amount }: Stream): number => {
+    const own = path.to.flatMap((item, index) => (item.classId === id ? [index] : []));
+    const last = own.at(-1)!;
+    return (ends[own[0]!]! + ends[last]! + path.to[last]!.amount * scale - amount * scale) / 2;
+  };
+
+  // Los grupos llevan `klass`, aunque esté vacía. Los que van aparte no tienen color propio.
+  const colorFor = (item: Stream): string => (item.klass === undefined ? theme.text : (colors.get(item.id) ?? theme.other));
+  const isLit = (item: Stream): boolean => chosen === '' || chosen === `to:${item.id}` || chosen === `class:${item.classId}`;
+  const isClassLit = ({ id }: Stream): boolean => chosen === '' || chosen === `class:${id}` || path.to.some((item) => item.classId === id && chosen === `to:${item.id}`);
+  const isFromLit = (item: Stream): boolean => chosen === '' || chosen === `from:${item.id}`;
+  // Los tramos sin color son más claros, y los que no se han elegido, casi transparentes.
+  const strip = (color: string, lit: boolean) => ({ color, opacity: (color === theme.text ? 0.1 : 0.35) * (lit ? 1 : 0.35) });
+
+  // Con cuatro columnas en el móvil, dónde van las dos de en medio.
+  const at = (x: number): object => (bareFrom && path.classes.length > 0 ? { localX: x } : {});
+
+  // Los corchetes son órdenes para el gráfico.
+  const plain = (value: string): string => value.replace(/[{}|]/g, ' ');
+  const label = (lines: string[], amount: number, width: number, above = '') => ({
+    width,
+    formatter: [...(above ? [`{klass|${plain(above)}}`] : []), ...lines.map((line) => `{name|${plain(line)}}`), `{amount|${money.short(amount)}}`].join('\n'),
+  });
+  // La altura va en partes de la de todo el dinero.
+  const bar = (name: string, top: number, item: Stream, color: string, lit: boolean, text: object) => ({
+    name,
+    localY: top / full,
+    itemStyle: { color, borderWidth: 0, opacity: lit ? 1 : FADED },
+    label: text,
+    item,
+  });
+  const everything: Stream = { id: '', name: 'Todo el dinero', amount: path.total };
+
+  const nodes: object[] = path.from.map((item, index) =>
+    bar(`from:${item.id}`, starts[index]!, item, theme.text, isFromLit(item), bareFrom ? { show: false } : label(midLines(item), item.amount, midWidth)));
+  const links: object[] = hub ? path.from.map((item) => ({ source: `from:${item.id}`, target: HUB, value: item.amount, lineStyle: strip(theme.text, isFromLit(item)), item })) : [];
+  if (hub) {
+    nodes.push({
+      ...bar(HUB, (inner - full) / 2, everything, theme.text, true, label(midLines(everything), path.total, midWidth)),
+      ...at(0.12),
+    });
+  }
+  // El orden de las barras es el de arriba abajo: los tramos salen de cada una en ese orden.
+  for (const [index, item] of path.to.entries()) {
+    const top = ends[index]!;
+    const part = path.classes.find(({ id }) => id === item.classId);
+    if (part) {
+      const name = `class:${part.id}`;
+      if (path.to[index - 1]?.classId !== part.id) {
+        nodes.push({ ...bar(name, classTop(part), part, theme.text, isClassLit(part), label(midLines(part), part.amount, midWidth)), ...at(0.5) });
+        links.push({ source: start, target: name, value: part.amount, lineStyle: strip(theme.text, isClassLit(part)), item: part });
+      }
+      links.push({ source: name, target: `to:${item.id}`, value: item.amount, lineStyle: strip(colorFor(item), isLit(item)), item });
+    } else {
+      const style = strip(colorFor(item), isLit(item));
+      let source = start;
+      // Lo que no pasa por ninguna clase tiene su propio hueco entre ellas, para no cruzarlas.
+      if (path.classes.length > 0) {
+        source = `pass:${item.id}`;
+        nodes.push({ ...bar(source, top, item, style.color, true, { show: false }), itemStyle: { ...style, borderWidth: 0 }, ...at(0.5) });
+        links.push({ source: start, target: source, value: item.amount, lineStyle: style, item });
+      }
+      links.push({ source, target: `to:${item.id}`, value: item.amount, lineStyle: style, item });
+    }
+    nodes.push(bar(`to:${item.id}`, top, item, colorFor(item), isLit(item), label(endLines(item), item.amount, endWidth, title(item))));
+  }
+
+  const option = {
     tooltip: {
       trigger: 'item',
       ...tooltipStyle(theme),
-      formatter: ({ data }: { data: { name?: string; source?: string; target?: string } }) => {
-        const node = shown(data.name ?? (data.source === center ? data.target! : data.source!));
-        return node
-          ? tooltipBox(node.name, [{ name: 'Importe', value: `${money.full(node.amount)} · ${percent(node.amount / path.total)}` }, ...classRow(node.klass)])
-          : tooltipBox('Todo el dinero', [{ name: 'Importe', value: money.full(path.total) }]);
-      },
+      formatter: ({ data: { item } }: { data: { item: Stream } }) =>
+        tooltipBox(item.name, [{ name: 'Importe', value: `${money.full(item.amount)} · ${percent(item.amount / path.total)}` }, ...classRow(item.klass)]),
     },
     series: [
       {
@@ -414,43 +524,35 @@ export function pathOption(path: { from: Stream[]; to: Stream[]; total: number }
         // La suya dura un segundo y mientras tanto no se ven los nombres.
         animation: false,
         left: 0,
-        right: narrow ? 128 : 230,
-        top: 8,
-        bottom: 8,
+        right: endWidth + 12,
+        // El alto es el de todo el dinero: así las barras salen a la escala calculada.
+        top: MARGIN,
+        height: full,
         nodeWidth: 12,
-        // Deja sitio a las tres líneas de texto de los grupos pequeños.
-        nodeGap: 46,
+        nodeGap: 0,
         draggable: false,
         layoutIterations: 0,
         cursor: 'pointer',
         emphasis: { focus: 'none' },
+        lineStyle: { curveness: 0.5 },
         label: {
           color: theme.text,
+          fontFamily: FONT,
           fontSize: 13,
-          lineHeight: 16,
-          rich: { klass: { color: theme.muted, fontSize: 12, fontWeight: 600, lineHeight: 16 } },
-          width: narrow ? 118 : 215,
-          overflow: 'break',
-          formatter: ({ name }: { name: string }) => {
-            const node = shown(name);
-            return node ? `${classTitle(node)}${node.name}\n${money.short(node.amount)}` : '';
+          lineHeight: LINE,
+          overflow: 'truncate',
+          rich: {
+            klass: { color: theme.muted, fontSize: 12, fontWeight: 600, lineHeight: LINE },
+            name: { color: theme.text, fontSize: 13, fontWeight: 700, lineHeight: LINE },
+            amount: { color: theme.text, fontSize: 13, lineHeight: LINE },
           },
         },
-        lineStyle: { color: 'target', opacity: 0.35, curveness: 0.5 },
-        data: [
-          ...nodes.map((node) => ({
-            name: nameFor(node.side, node.id),
-            itemStyle: { color: colors.get(node.id) ?? theme.other, borderWidth: 0, opacity: faded(node.id) ? FADED : 1 },
-          })),
-          { name: center, itemStyle: { color: theme.text, borderWidth: 0 } },
-        ],
-        links: [
-          ...path.from.map((item) => ({ source: nameFor('from', item.id), target: center, value: item.amount, lineStyle: { color: 'source', opacity: faded(item.id) ? 0.12 : 0.35 } })),
-          ...path.to.map((item) => ({ source: center, target: nameFor('to', item.id), value: item.amount, lineStyle: { opacity: faded(item.id) ? 0.12 : 0.35 } })),
-        ],
+        data: nodes,
+        links,
       },
     ],
   };
+  return { option, height };
 }
 
 export function ageOption(slots: Slot[], ages: (number | null)[], theme: Theme, money: Money) {

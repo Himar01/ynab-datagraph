@@ -4,14 +4,14 @@ import { NONE, ROOT, breakdown, byClassAmount, classNameOf, moneyPath, monthFlow
 import type { Flow, TableRow } from '../calc.ts';
 import { Chart } from '../Chart.tsx';
 import { inPeriodText, percent, slotShort } from '../format.ts';
-import { incomeOption, pathOption, rateOption } from '../options.ts';
+import { incomeOption, pathChart, rateOption } from '../options.ts';
 import type { Level } from '../detail.ts';
 import { Card, ChartOrTable, CutNote, Title, markOf, openLevel } from '../parts.tsx';
 import type { SectionProps } from '../parts.tsx';
 import { monthSlots, monthsIn } from '../period.ts';
 import type { Slot } from '../period.ts';
 import { Arrow } from '../pieces.tsx';
-import { colorOf, useNarrow, useTheme } from '../theme.ts';
+import { colorOf, useMedium, useNarrow, useTheme } from '../theme.ts';
 import { isOpen, openDetail } from '../useView.ts';
 import { Aside, Cell, datesOf } from './Gastos.tsx';
 import { IncomeKey, flowLevel, flowMark } from './Resumen.tsx';
@@ -108,21 +108,20 @@ const capital = (text: string): string => text[0]!.toUpperCase() + text.slice(1)
 
 function MoneyPath({ model, view, money, inside, period }: SectionProps) {
   const theme = useTheme();
-  const narrow = useNarrow();
+  const small = useNarrow();
+  const medium = useMedium();
   const path = useMemo(() => moneyPath(model, inside), [model, inside]);
+  // Con varios orígenes hay una columna más, que necesita más sitio.
+  const narrow = path.from.length > 1 ? medium : small;
   const colors = useMemo(() => {
     const { series } = breakdown(model, inside, ROOT, 'group', monthsIn(period), 0, model.groups.length + 1);
-    return new Map([
-      ...series.map((item) => [item.id, colorOf(theme, item.color)] as const),
-      ['income', theme.series[2]!] as const,
-      ['left', theme.series[2]!] as const,
-    ]);
+    return new Map(series.map((item) => [item.id, colorOf(theme, item.color)]));
   }, [model, inside, period, theme]);
   const isGroup = (id: string): boolean => model.groups.some((group) => group.id === id);
   const levelOf = (id: string): Level => (isGroup(id) ? { kind: 'group', id } : { kind: id === 'income' ? 'in' : 'net', id: '' });
   const { level, scope } = openLevel(view);
-  const chosen = scope !== null || level === null ? '' : level.kind === 'group' ? level.id : level.kind === 'in' ? 'income' : '';
-  const option = useMemo(() => pathOption(path, colors, chosen, narrow, theme, money), [path, colors, chosen, narrow, theme, money]);
+  const chosen = scope !== null || level === null ? '' : level.kind === 'group' ? `to:${level.id}` : level.kind === 'class' ? `class:${level.id}` : level.kind === 'in' ? 'from:income' : '';
+  const { option, height } = useMemo(() => pathChart(path, colors, chosen, narrow, theme, money), [path, colors, chosen, narrow, theme, money]);
 
   return (
     <div className="wide-card">
@@ -135,13 +134,13 @@ function MoneyPath({ model, view, money, inside, period }: SectionProps) {
             view={view}
             chart={
               <Chart
-                label="Recorrido del dinero, de los ingresos a los grupos de gasto"
+                label="Recorrido del dinero, de los ingresos a las clases y a los grupos de gasto"
                 option={option}
-                height={Math.max(300, path.to.length * 72)}
+                height={height}
                 onClick={({ data }) => {
-                  // Un tramo va de un lado al centro o del centro al otro lado.
-                  const end = data?.target?.startsWith('to:') ? data.target : (data?.source ?? data?.name ?? '');
-                  openDetail([levelOf(end.replace(/^(from|to):/, ''))]);
+                  // Un tramo abre lo que hay al final; los que juntan los ingresos, su origen.
+                  const [, side, id] = /^(\w+):(.*)$/.exec((data?.source?.startsWith('from:') && data.target === 'hub:' ? data.source : data?.target) ?? data?.name ?? '')!;
+                  openDetail([side === 'class' ? { kind: 'class', id: id! } : levelOf(id!)]);
                 }}
               />
             }

@@ -9,6 +9,8 @@ import {
   withClass,
 } from '../client/calc.ts';
 import type { Model } from '../client/calc.ts';
+import { placeBars } from '../client/path.ts';
+import type { Bar } from '../client/path.ts';
 import { comparison, readPeriod, slotsOf, wholeMonths } from '../client/period.ts';
 import { buildDemoPlan } from '../server/demo.ts';
 import { MONTH, TODAY, category, move, withPlan } from './helpers-plan.ts';
@@ -137,7 +139,9 @@ test('AJU-2 y CAL-10: las clases van de mayor a menor, con sus grupos dentro tam
     assert.deepEqual(withClass(model, [...series, others], (item) => item.total).map((item) => [item.id, item.klass]), [
       ['a2', 'Clase A'], ['a1', 'Clase A'], ['c1', 'Clase C'], ['suelto', 'Sin clase'], ['other', 'El resto'],
     ]);
-    assert.deepEqual(moneyPath(model, model.flows).to.map((item) => item.id), ['a2', 'a1', 'c1', 'suelto']);
+    const path = moneyPath(model, model.flows);
+    assert.deepEqual(path.to.map((item) => [item.id, item.classId]), [['a2', 'A'], ['a1', 'A'], ['c1', 'C'], ['suelto', undefined]]);
+    assert.deepEqual(path.classes, [{ id: 'A', name: 'Clase A', amount: 90 }, { id: 'C', name: 'Clase C', amount: 70 }]);
     // Con solo una parte de las filas, el orden lo decide lo que suma cada clase entera.
     const [top] = series;
     assert.equal(top!.id, 'c1');
@@ -161,6 +165,44 @@ test('FLU-3: los dos lados del recorrido suman lo mismo, también con devolucion
       assert.deepEqual(path.to.map((item) => [item.id, item.amount]), to);
       assert.equal(sum(path.from.map((item) => item.amount)), path.total);
     });
+  }
+});
+
+test('FLU-3: lo que va aparte no pasa por su clase, y sin clases no hay ese paso', () => {
+  const transactions = [move('2026-12-01', 1000, ingreso), move('2026-12-02', -300, comida), move('2026-12-03', -200, invertir)];
+  const stepsOf = (model: Model) => {
+    const { classes, to } = moneyPath(model, model.flows);
+    return [classes.map((item) => [item.id, item.amount]), to.map((item) => [item.id, item.klass, item.classId])];
+  };
+  withPlan({ transactions }, (model) => {
+    assert.deepEqual(stepsOf(model), [[['A', 300]], [['casa', 'Necesario', 'A'], ['futuro', 'Clase C', undefined], ['left', undefined, undefined]]]);
+  }, ASIDE);
+  const plain = [{ id: 'interno', name: 'Internal', hidden: false, internal: true, deleted: false }, { id: 'casa', name: 'Casa', hidden: false, internal: false, deleted: false }];
+  withPlan({ category_groups: plain, categories: [category('ingresos', 'interno', true), category('comida', 'casa')], transactions: transactions.slice(0, 2) }, (model) => {
+    assert.deepEqual(stepsOf(model), [[], [['casa', '', undefined], ['left', undefined, undefined]]]);
+  });
+});
+
+test('FLU-3: las barras del recorrido caben, guardan la proporción y no se pisan', () => {
+  const bar = (amount: number, part: string, label = 32): Bar => ({ amount, part, label });
+  const columns: [Bar[], number][] = [
+    [[bar(11125, 'A'), bar(1100, 'A'), bar(6433, 'B'), bar(2194, 'B'), bar(6509, 'left')], 344],
+    // Muchos muy pequeños junto a uno enorme, y textos de varias líneas.
+    [[bar(90000, 'A'), ...Array.from({ length: 8 }, (_, index) => bar(1, index < 4 ? 'A' : 'B', 64))], 800],
+    [[bar(5, 'A')], 300],
+  ];
+  for (const [bars, height] of columns) {
+    const { scale, tops: [tops, whole] } = placeBars([bars, [bar(sum(bars.map((item) => item.amount)), 'all')]], height);
+    assert.ok(scale > 0);
+    const ends = bars.map((item, index) => {
+      const middle = tops![index]! + (item.amount * scale) / 2;
+      const half = Math.max(item.amount * scale, item.label) / 2;
+      return [middle - half, middle + half];
+    });
+    assert.ok(ends[0]![0]! >= -0.01 && ends.at(-1)![1]! <= height + 0.01);
+    for (let index = 1; index < ends.length; index++) assert.ok(ends[index]![0]! - ends[index - 1]![1]! >= 5.99);
+    // La columna de la izquierda, que es una sola barra, va centrada.
+    assert.ok(Math.abs(whole![0]! * 2 + sum(bars.map((item) => item.amount)) * scale - height) < 0.01);
   }
 });
 

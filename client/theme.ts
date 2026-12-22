@@ -45,6 +45,8 @@ function mediaHook(query: string): () => boolean {
 
 const useSystemDark = mediaHook('(prefers-color-scheme: dark)');
 export const useNarrow = mediaHook('(max-width: 48rem)');
+// Un móvil apaisado o una ventana pequeña.
+export const useMedium = mediaHook('(max-width: 62rem)');
 // El dispositivo pide menos movimiento (INT-24).
 const CALM = '(prefers-reduced-motion: reduce)';
 export const useCalm = mediaHook(CALM);
