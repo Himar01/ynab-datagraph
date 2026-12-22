@@ -163,6 +163,22 @@ test('INT-3: cada nivel suma lo mismo que el elemento del que viene', () => {
   });
 });
 
+test('INT-6: el filtro ofrece también las categorías sin movimientos, salvo las ocultas en YNAB', () => {
+  const plan = {
+    categories: [
+      category('ingresos', 'interno', true), category('comida', 'casa'), category('luz', 'casa'), category('viaje', 'futuro'),
+      { ...category('vieja', 'casa'), hidden: true }, { ...category('oculta', 'casa'), hidden: true },
+    ],
+    transactions: [move('2026-12-01', 900, { category_id: 'ingresos' }), move('2026-12-02', -5, { category_id: 'comida' }), move('2026-12-02', -5, { category_id: 'vieja' })],
+  };
+  withPlan(plan, (model) => {
+    assert.deepEqual(model.categories.map((item) => item.id), ['comida', 'vieja']);
+    assert.deepEqual(model.groups.map((group) => group.id), ['casa']);
+    assert.deepEqual(model.filterable.categories.map((item) => item.id), ['comida', 'luz', 'viaje', 'vieja']);
+    assert.deepEqual(model.filterable.groups.map((group) => group.id), ['casa', 'futuro']);
+  });
+});
+
 test('INT-6: los filtros de cuentas y categorías', () => {
   const transactions = [
     move('2026-12-01', 2000, { category_id: 'ingresos' }),

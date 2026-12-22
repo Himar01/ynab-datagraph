@@ -52,6 +52,8 @@ export interface Model {
   // Solo los que tienen algún gasto.
   groups: Group[];
   categories: Category[];
+  // Con los que no tienen movimientos: lo que ofrece el filtro.
+  filterable: { groups: Group[]; categories: Category[] };
   payees: Map<string, string>;
   flows: Flow[];
   settings: Settings;
@@ -106,7 +108,8 @@ const NO_SETTINGS: Settings = { aside: [], classNames: {}, follow: [] };
 
 export function openDataset(data: Dataset, settings: Settings = NO_SETTINGS): Model {
   const aside = new Set(settings.aside);
-  const allGroups = new Map(withShortNames(data.groups).map((group) => [group.id, group]));
+  const named = withShortNames(data.groups).sort(byName);
+  const allGroups = new Map(named.map((group) => [group.id, group]));
   const flows = data.flows.map(([date, isIncome, amount, memo, account, category, payee]): Flow => {
     const { id: categoryId, name: categoryName, groupId } = data.categories[category]!;
     return {
@@ -128,8 +131,12 @@ export function openDataset(data: Dataset, settings: Settings = NO_SETTINGS): Mo
     };
   });
   const spent = new Set(flows.filter((flow) => !flow.isIncome).map((flow) => flow.categoryId));
-  const categories = data.categories.filter((category) => spent.has(category.id)).sort(byName);
-  const used = new Set(categories.map((category) => category.groupId));
+  const earned = new Set(flows.filter((flow) => flow.isIncome).map((flow) => flow.categoryId));
+  const sorted = [...data.categories].sort(byName);
+  const listOf = (categories: Category[]) => {
+    const used = new Set(categories.map((category) => category.groupId));
+    return { groups: named.filter((group) => used.has(group.id)), categories };
+  };
   const current = monthOf(data.today);
   const first = monthOf(data.accounts.flatMap((account) => Object.keys(account.changes)).reduce((a, b) => (b < a ? b : a), data.today));
   return {
@@ -138,8 +145,9 @@ export function openDataset(data: Dataset, settings: Settings = NO_SETTINGS): Mo
     months: monthsBetween(first, current),
     span: wholeMonths(first, current),
     accounts: data.accounts,
-    groups: withShortNames(data.groups.filter((group) => used.has(group.id))).sort(byName),
-    categories,
+    ...listOf(sorted.filter((category) => spent.has(category.id))),
+    // La categoría de los ingresos no se filtra.
+    filterable: listOf(sorted.filter((category) => spent.has(category.id) || !earned.has(category.id))),
     payees: new Map(data.payees.map((payee) => [payee.id, payee.name])),
     flows,
     settings,

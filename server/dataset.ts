@@ -111,6 +111,14 @@ const PLAN_SQL = `
     AND (m.budgeted <> 0 OR m.activity <> 0 OR m.balance <> 0)
   ORDER BY m.month`;
 
+// Las que se ven en YNAB, aunque no tengan nada: también se pueden filtrar.
+const CATEGORIES_SQL = `
+  SELECT c.id AS category_id, c.name AS category_name, g.id AS group_id, g.name AS group_name
+  FROM categories c
+  JOIN category_groups g ON g.id = c.category_group_id AND g.deleted = 0 AND g.internal = 0 AND g.hidden = 0 AND g.name <> 'Credit Card Payments'
+  WHERE c.deleted = 0 AND c.internal = 0 AND c.hidden = 0
+  ORDER BY c.name`;
+
 // Mover dinero entre cuentas del presupuesto no es un pago.
 const SCHEDULED_SQL = `
   SELECT s.date_first, s.date_next, s.frequency, s.amount, s.account_id,
@@ -175,6 +183,12 @@ export function loadDataset(db: DatabaseSync, today: string): Dataset {
     const category = categories.of({ id: String(row.category_id), name: String(row.category_name), groupId });
     return [String(row.month), category, Number(row.budgeted), Number(row.activity), Number(row.balance)];
   });
+
+  for (const row of db.prepare(CATEGORIES_SQL).all() as Row[]) {
+    const groupId = String(row.group_id);
+    groups.of({ id: groupId, name: String(row.group_name) });
+    categories.of({ id: String(row.category_id), name: String(row.category_name), groupId });
+  }
 
   const until = addDays(today, UPCOMING_DAYS);
   const upcoming = (db.prepare(SCHEDULED_SQL).all(until) as Row[])

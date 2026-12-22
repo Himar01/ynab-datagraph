@@ -97,7 +97,7 @@ export function FilterBar({ context, datesOnly = false }: { context: Context; da
                 </Check>
               ))}
           </Menu>
-          <CategoryMenu model={model} excluded={view.xc} />
+          <CategoryMenu {...model.filterable} excluded={view.xc} />
           <ActiveFilters context={context} />
         </>
       )}
@@ -105,13 +105,13 @@ export function FilterBar({ context, datesOnly = false }: { context: Context; da
   );
 }
 
-function CategoryMenu({ model, excluded }: { model: Model; excluded: string[] }) {
+function CategoryMenu({ groups, categories, excluded }: Model['filterable'] & { excluded: string[] }) {
   const [open, setOpen] = useState<string[]>([]);
   return (
     <Menu title="Categorías">
-      {model.groups.map((group) => {
-        const own = model.categories.filter((category) => category.groupId === group.id);
-        const out = isGroupExcluded(excluded, group.id, model.categories);
+      {groups.map((group) => {
+        const own = categories.filter((category) => category.groupId === group.id);
+        const out = isGroupExcluded(excluded, group.id, categories);
         const isOut = (id: string) => out || excluded.includes(id);
         const expanded = open.includes(group.id);
         return (
@@ -120,11 +120,11 @@ function CategoryMenu({ model, excluded }: { model: Model; excluded: string[] })
               <Check
                 checked={!out}
                 partial={!out && own.some((category) => isOut(category.id))}
-                onChange={() => go({ xc: toggleGroup(excluded, group.id, model.categories) })}
+                onChange={() => go({ xc: toggleGroup(excluded, group.id, categories) })}
               >
                 <b title={group.name}>{group.short}</b>
               </Check>
-              {own.length > 1 && (
+              {own.some((category) => category.id !== group.id) && (
                 <button type="button" aria-label={`Categorías de ${group.short}`} aria-expanded={expanded} onClick={() => setOpen(toggle(open, group.id))}>
                   <Arrow turned={expanded} />
                 </button>
@@ -133,7 +133,7 @@ function CategoryMenu({ model, excluded }: { model: Model; excluded: string[] })
             {expanded && (
               <div className="menu-inner">
                 {own.map((category) => (
-                  <Check key={category.id} checked={!isOut(category.id)} onChange={() => go({ xc: toggleCategory(excluded, category, model.categories) })}>
+                  <Check key={category.id} checked={!isOut(category.id)} onChange={() => go({ xc: toggleCategory(excluded, category, categories) })}>
                     {category.name}
                   </Check>
                 ))}
@@ -161,7 +161,7 @@ function ActiveFilters({ context: { model, view } }: { context: Context }) {
 
   const all = [
     ...chips('xa', 'cuentas', named(view.xa, model.accounts)),
-    ...chips('xc', 'categorías o grupos', named(view.xc, [...model.groups, ...model.categories.filter((item) => item.id !== item.groupId)])),
+    ...chips('xc', 'categorías o grupos', named(view.xc, [...model.filterable.groups, ...model.filterable.categories.filter((item) => item.id !== item.groupId)])),
   ];
   if (all.length === 0 && view.r === '') return null;
   return (
