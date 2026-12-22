@@ -46,7 +46,7 @@ Va en el archivo `.env`, fuera de la carpeta de cada versión. La plantilla es [
 | `TZ` | Recomendada | Zona horaria, para saber qué día es hoy. Ejemplo: `Europe/Madrid` |
 | `YNAB_CLIENT_ID` | Con `ynab` | Identificador de tu aplicación OAuth de YNAB |
 | `YNAB_CLIENT_SECRET` | Con `ynab` | Clave secreta de esa aplicación |
-| `YNAB_REDIRECT_URI` | Con `ynab` | Dirección a la que vuelve YNAB tras autorizar. Termina en `/oauth/callback` y debe ser idéntica a la registrada en YNAB |
+| `YNAB_REDIRECT_URI` | Con `ynab` | Dirección a la que vuelve YNAB tras autorizar: `http://localhost:8081/oauth/callback`. Debe ser idéntica a la registrada en YNAB |
 | `YNAB_PLAN_ID` | Si tienes varios planes | Qué plan usar. Si falta, la app muestra los disponibles |
 
 Después de cambiar `.env` hay que recrear el contenedor, desde la carpeta de la versión:
@@ -59,9 +59,12 @@ docker compose up -d --force-recreate
 
 Antes, limita en el firewall quién puede abrir el puerto 8080.
 
-1. En YNAB, entra en Account Settings → Developer Settings → OAuth Applications → **New Application**. Como dirección de retorno (Redirect URI), pon la misma que en `YNAB_REDIRECT_URI`.
+1. En YNAB, entra en Account Settings → Developer Settings → OAuth Applications → **New Application**. En Redirect URI(s) deja solo `http://localhost:8081/oauth/callback`.
 2. Escribe las claves en `.env`, rellena `ALLOWED_HOSTS` y cambia a `APP_MODE=ynab`.
 3. Recrea el contenedor, abre la app y pulsa **Autorizar acceso de solo lectura**.
+4. Tras aceptar en YNAB, el navegador mostrará que no puede abrir `localhost:8081`. Es lo esperado: en la barra de direcciones cambia solo `localhost:8081` por la dirección de tu servidor, por ejemplo `192.168.1.50:8080`, deja el resto igual y pulsa Intro. Hay 10 minutos para hacerlo.
+
+El paso 4 solo hace falta al autorizar. YNAB indica `localhost` para uso local y no contempla direcciones de la red de casa. No compartas esa dirección: contiene un código de acceso temporal.
 
 No uses un token personal (Personal Access Token): da acceso completo, y la app no lo admite.
 
