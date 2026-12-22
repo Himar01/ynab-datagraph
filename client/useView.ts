@@ -1,0 +1,28 @@
+import { useMemo, useSyncExternalStore } from 'react';
+
+import { readView, writeView } from './state.ts';
+import type { View } from './state.ts';
+
+const CHANGED = 'vista';
+
+function subscribe(notify: () => void): () => void {
+  for (const event of ['popstate', 'hashchange', CHANGED]) window.addEventListener(event, notify);
+  return () => {
+    for (const event of ['popstate', 'hashchange', CHANGED]) window.removeEventListener(event, notify);
+  };
+}
+
+export const useView = (): View => {
+  const hash = useSyncExternalStore(subscribe, () => location.hash);
+  return useMemo(() => readView(hash), [hash]);
+};
+
+// Dirección de la vista actual con algunos cambios, para los enlaces.
+export const linkTo = (view: View, change: Partial<View>): string => writeView({ ...view, ...change });
+
+export function go(change: Partial<View>): void {
+  const hash = writeView({ ...readView(location.hash), ...change });
+  if (hash === (location.hash || '#')) return;
+  history.pushState(null, '', hash);
+  window.dispatchEvent(new Event(CHANGED));
+}

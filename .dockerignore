@@ -1,5 +1,5 @@
 *
-!client/vendor
+!client
 !server
 !web
 !tests

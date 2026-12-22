@@ -67,6 +67,15 @@ test('sirve la página y el resumen con datos', async () => {
   });
 });
 
+test('CAL-1: entrega los datos de los gráficos y solo admite consultarlos', async () => {
+  await withApp(async (call) => {
+    const data = JSON.parse((await call('GET', '/api/data')).body);
+    assert.equal(data.accounts.length, 4);
+    assert.ok(data.flows.length > 300);
+    assert.equal((await call('POST', '/api/data')).status, 405);
+  });
+});
+
 test('rechaza cualquier método que no sea de consulta', async () => {
   await withApp(async (call) => {
     for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {

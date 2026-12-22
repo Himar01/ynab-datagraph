@@ -22,7 +22,10 @@ export function Chart({ label, option, onClick }: Props) {
   useEffect(() => {
     const instance = init(box.current, null, { renderer: 'svg' });
     chart.current = instance;
-    instance.on('click', (event: ChartClick) => click.current?.(event));
+    // En pantallas táctiles, tocar enseña el dato; para entrar está la lista.
+    instance.on('click', (event: ChartClick) => {
+      if (window.matchMedia('(hover: hover)').matches) click.current?.(event);
+    });
     const observer = new ResizeObserver(() => instance.resize());
     observer.observe(box.current!);
     return () => {

@@ -1,8 +1,10 @@
 // Aspecto de cada gráfico en ECharts.
 
-import type { Charts, Series } from './api.ts';
-import { longMonth, shortMonth } from './format.ts';
+import type { AccountSeries, Pace, Series } from './calc.ts';
+import { shareOf, sum } from './calc.ts';
+import { longMonth, percent, shortMonth } from './format.ts';
 import type { Money } from './format.ts';
+import { colorOf } from './theme.ts';
 import type { Theme } from './theme.ts';
 
 interface TooltipRow {
@@ -40,6 +42,8 @@ function base(theme: Theme, labels: string[], money: Money, title: (index: numbe
     tooltip: {
       trigger: 'axis',
       confine: true,
+      // ECharts no parte las líneas: un nombre largo ensancharía la página en el móvil.
+      extraCssText: 'white-space: normal; max-width: min(24rem, calc(100vw - 3rem));',
       backgroundColor: theme.surface,
       borderColor: theme.axis,
       textStyle: { color: theme.text, fontSize: 13 },
@@ -64,65 +68,76 @@ function base(theme: Theme, labels: string[], money: Money, title: (index: numbe
   };
 }
 
-export const seriesColor = (theme: Theme, series: Series, index: number): string =>
-  series.id === 'other' ? theme.other : theme.series[index]!;
-
-export function spendingOption(charts: Charts, theme: Theme, money: Money) {
-  const { series, total } = charts.spending;
-  const common = base(theme, charts.months.map(shortMonth), money, (index) => longMonth(charts.months[index]!), (index) => [
-    ...series
-      .map((item, position) => ({ item, color: seriesColor(theme, item, position) }))
-      .filter(({ item }) => item.values[index] !== 0)
-      .map(({ item, color }) => ({ color, name: item.name, value: money.full(item.values[index]!) }))
-      .reverse(),
-    { name: 'Total', value: money.full(total[index]!) },
-  ]);
+export function spendingOption(months: string[], series: Series[], theme: Theme, money: Money) {
+  const total = months.map((_, index) => sum(series.map((item) => item.values[index]!)));
+  const common = base(theme, months.map(shortMonth), money, (index) => longMonth(months[index]!), (index) => {
+    const rows: TooltipRow[] = series
+      .filter((item) => item.values[index] !== 0)
+      .map((item) => {
+        const value = item.values[index]!;
+        const share = shareOf(value, series.map((other) => other.values[index]!));
+        const text = share === null ? '' : ` · ${percent(share)}`;
+        return { color: colorOf(theme, item.color), name: item.name, value: money.full(value) + text };
+      })
+      .reverse();
+    rows.push({ name: 'Total', value: money.full(total[index]!) });
+    if (index > 0) {
+      const change = total[index]! - total[index - 1]!;
+      rows.push({ name: 'Frente al mes anterior', value: `${change > 0 ? '+' : ''}${money.full(change)}` });
+    }
+    return rows;
+  });
   return {
     ...common,
     tooltip: { ...common.tooltip, axisPointer: { type: 'shadow', shadowStyle: { color: theme.muted, opacity: 0.12 } } },
-    series: series.map((item, index) => ({
+    series: series.map((item) => ({
       id: item.id,
       name: item.name,
       type: 'bar',
       stack: 'gasto',
-      barMaxWidth: 24,
+      barMaxWidth: 40,
       cursor: 'pointer',
       data: item.values,
-      itemStyle: { color: seriesColor(theme, item, index), borderColor: theme.surface, borderWidth: 1 },
+      itemStyle: { color: colorOf(theme, item.color), borderColor: theme.surface, borderWidth: 1 },
     })),
   };
 }
 
-export function paceOption(charts: Charts, theme: Theme, money: Money) {
-  const { current, average } = charts.pace;
-  const days = Math.max(average.length, current.length);
+export function paceOption(pace: Pace, thisMonth: string, theme: Theme, money: Money) {
+  const { current, average } = pace;
   const main = theme.series[0]!;
   const common = base(
     theme,
-    Array.from({ length: days }, (_, index) => String(index + 1)),
+    Array.from({ length: Math.max(average.length, current.length) }, (_, index) => String(index + 1)),
     money,
     (index) => `Hasta el día ${index + 1}`,
     (index) => [
-      ...(index < current.length ? [{ color: main, name: 'Este mes', value: money.full(current[index]!) }] : []),
+      ...(index < current.length ? [{ color: main, name: thisMonth, value: money.full(current[index]!) }] : []),
       ...(average.length > 0 ? [{ color: theme.muted, name: 'Lo habitual', value: money.full(average[index]!) }] : []),
+      ...(average.length > 0 && index < current.length
+        ? [{ name: 'Diferencia', value: money.full(current[index]! - average[index]!) }]
+        : []),
     ],
   );
   const line = { type: 'line', showSymbol: false, symbol: 'circle', symbolSize: 8 };
   return {
     ...common,
-    xAxis: { ...common.xAxis, boundaryGap: false },
+    xAxis: {
+      ...common.xAxis,
+      boundaryGap: false,
+      axisLabel: { ...common.xAxis.axisLabel, interval: (index: number) => index === 0 || (index + 1) % 5 === 0 },
+    },
     series: [
       { ...line, id: 'average', name: 'Lo habitual', data: average, color: theme.muted, lineStyle: { width: 2, type: [6, 4] } },
-      { ...line, id: 'current', name: 'Este mes', data: current, color: main, lineStyle: { width: 2 }, z: 3 },
+      { ...line, id: 'current', name: thisMonth, data: current, color: main, lineStyle: { width: 3 }, areaStyle: { opacity: 0.12 }, z: 3 },
     ],
   };
 }
 
-export function netWorthOption(charts: Charts, theme: Theme, money: Money) {
-  const { accounts, total } = charts.netWorth;
+export function netWorthOption(months: string[], accounts: AccountSeries[], total: number[], theme: Theme, money: Money) {
   const main = theme.series[0]!;
-  const common = base(theme, charts.months.map(shortMonth), money, (index) => longMonth(charts.months[index]!), (index) => [
-    { color: main, name: 'Patrimonio neto', value: money.full(total[index]!) },
+  const common = base(theme, months.map(shortMonth), money, (index) => longMonth(months[index]!), (index) => [
+    { color: main, name: 'Total', value: money.full(total[index]!) },
     ...accounts
       .filter((account) => account.values[index] !== 0)
       .map((account) => ({ name: account.name, value: money.full(account.values[index]!) })),
@@ -139,8 +154,8 @@ export function netWorthOption(charts: Charts, theme: Theme, money: Money) {
         showSymbol: total.length === 1,
         symbol: 'circle',
         symbolSize: 8,
-        lineStyle: { width: 2 },
-        areaStyle: { opacity: 0.1 },
+        lineStyle: { width: 3 },
+        areaStyle: { opacity: 0.12 },
       },
     ],
   };

@@ -89,8 +89,8 @@ TypeScript sobre Node 24, React, ECharts y SQLite. El servidor no usa librerías
 
 | Carpeta o archivo | Contenido |
 |---|---|
-| `server/` | Servidor, sincronización y cálculos |
-| `client/` | Pantalla, en React |
+| `server/` | Servidor, sincronización y reglas de qué es ingreso o gasto |
+| `client/` | Pantalla, en React, y las sumas de los gráficos |
 | `web/` | Pantalla ya generada, que es la que se sirve |
 | `tests/` | Pruebas automáticas |
 | `construir-pantalla.cmd` | Regenera `web/app.js` tras cambiar `client/`. Necesita esbuild en `.tools\esbuild` |

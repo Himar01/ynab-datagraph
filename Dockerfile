@@ -4,7 +4,7 @@ WORKDIR /app
 
 # Las pruebas se ejecutan al construir. Si alguna falla, no hay imagen nueva y sigue la versión anterior.
 FROM base AS test
-COPY client/vendor ./client/vendor
+COPY client ./client
 COPY server ./server
 COPY web ./web
 COPY tests ./tests

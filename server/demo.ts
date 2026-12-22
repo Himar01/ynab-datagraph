@@ -42,10 +42,10 @@ const ACCOUNTS: [string, string, string, boolean][] = [
 
 const GROUPS: [string, string, boolean, [string, string][]][] = [
   [demoId(50), 'Internal Master Category', true, [[INFLOW, 'Inflow: Ready to Assign']]],
-  [demoId(51), 'Gastos fijos', false, [[RENT, 'Alquiler'], [UTILITIES, 'Suministros'], [SUBSCRIPTIONS, 'Suscripciones']]],
-  [demoId(52), 'Día a día', false, [[GROCERIES, 'Supermercado'], [RESTAURANTS, 'Restaurantes'], [TRANSPORT, 'Transporte']]],
-  [demoId(53), 'Ocasionales', false, [[LEISURE, 'Ocio'], [CLOTHES, 'Ropa'], [TRAVEL, 'Viajes']]],
-  [demoId(54), 'Ahorro e inversión', false, [[INVESTING, 'Aportación a inversiones']]],
+  [demoId(51), 'A - Gastos fijos', false, [[RENT, 'Alquiler'], [UTILITIES, 'Suministros'], [SUBSCRIPTIONS, 'Suscripciones']]],
+  [demoId(52), 'B - Día a día', false, [[GROCERIES, 'Supermercado'], [RESTAURANTS, 'Restaurantes'], [TRANSPORT, 'Transporte']]],
+  [demoId(53), 'B - Gastos variables - Ocasionales', false, [[LEISURE, 'Ocio'], [CLOTHES, 'Ropa'], [TRAVEL, 'Viajes']]],
+  [demoId(54), 'A - Ahorro e inversión', false, [[INVESTING, 'Aportación a inversiones']]],
 ];
 
 export function demoId(n: number): string {

@@ -5,8 +5,9 @@ export interface Money {
   short: (amount: number) => string;
 }
 
-// Los importes llegan en milésimas.
-export function moneyFormat(currency: CurrencyFormat | null): Money {
+// Los importes llegan en milésimas. Con `hidden` no se muestra ninguno (CAL-8).
+export function moneyFormat(currency: CurrencyFormat | null, hidden: boolean): Money {
+  if (hidden) return { full: () => '•••', short: () => '•••' };
   const base: Intl.NumberFormatOptions = currency
     ? { style: 'currency', currency: currency.iso_code, useGrouping: 'always' }
     : { useGrouping: 'always' };
@@ -33,4 +34,7 @@ export const longDate = (date: string): string =>
 export const shortDate = (date: string): string =>
   new Date(`${date}T00:00:00`).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' });
 
-export const capitalize = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+export const monthName = (month: string): string => monthDate(month).toLocaleDateString('es-ES', { month: 'long' });
+
+export const percent = (value: number): string =>
+  value.toLocaleString('es-ES', { style: 'percent', maximumFractionDigits: 0 });

@@ -4,8 +4,7 @@ import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { extname, join, relative, sep } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 
-import { buildCharts, listDetail } from './charts.ts';
-import type { Breakdown } from './charts.ts';
+import { loadDataset } from './dataset.ts';
 import { VisibleError } from './errors.ts';
 import { overview } from './queries.ts';
 import type { SyncService } from './sync.ts';
@@ -92,29 +91,8 @@ async function handle(
         ...overview(parts.reader),
       });
 
-    case '/api/charts':
-      return sendJson(
-        response,
-        buildCharts(parts.reader, localDate(), {
-          months: readMonths(url.searchParams.get('months')),
-          groupId: url.searchParams.get('group') || null,
-          by: readBreakdown(url.searchParams.get('by')),
-        }),
-      );
-
-    case '/api/detail': {
-      const month = url.searchParams.get('month') ?? '';
-      if (!/^\d{4}-\d{2}$/.test(month)) throw new VisibleError('El mes no es válido.');
-      return sendJson(
-        response,
-        listDetail(parts.reader, localDate(), {
-          month,
-          groupId: url.searchParams.get('group') || null,
-          by: readBreakdown(url.searchParams.get('by')),
-          seriesId: url.searchParams.get('series') ?? '',
-        }),
-      );
-    }
+    case '/api/data':
+      return sendJson(response, loadDataset(parts.reader, localDate()));
 
     // Lee los cambios de YNAB y actualiza la copia local. No envía nada a YNAB.
     case '/api/sync':
@@ -149,19 +127,6 @@ function localDate(): string {
   const now = new Date();
   const two = (n: number): string => String(n).padStart(2, '0');
   return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
-}
-
-function readMonths(value: string | null): number | null {
-  if (value === null || value === 'all') return null;
-  const months = Number(value);
-  if (!Number.isInteger(months) || months < 1) throw new VisibleError('El periodo no es válido.');
-  return months;
-}
-
-function readBreakdown(value: string | null): Breakdown {
-  if (value === null) return 'group';
-  if (value === 'group' || value === 'category' || value === 'payee') return value;
-  throw new VisibleError('El desglose no es válido.');
 }
 
 interface StaticFile {
