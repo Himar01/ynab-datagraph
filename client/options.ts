@@ -255,6 +255,18 @@ const sliceTooltip = (theme: Theme, slices: Slice[], money: Money) => ({
   },
 });
 
+// Un nombre con más de `letters` pasa a una segunda línea por un espacio. Lo que tampoco quepa ahí lo corta el gráfico con «…».
+export function twoLines(name: string, letters: number): string {
+  if (name.length <= letters) return name;
+  const space = name.lastIndexOf(' ', letters);
+  return space <= 0 ? name : `${name.slice(0, space)}\n${name.slice(space + 1)}`;
+}
+
+// Medidas del anillo y de los nombres que lo rodean.
+const donutSize = (radius: [string, string], fontSize: number, letters: number) => ({
+  series: [{ id: 'donut', radius, label: { fontSize, lineHeight: fontSize + 3, formatter: ({ name }: { name: string }) => twoLines(name, letters) } }],
+});
+
 export function donutOption(slices: Slice[], mark: Mark | null, theme: Theme, money: Money) {
   return {
     tooltip: sliceTooltip(theme, slices, money),
@@ -262,20 +274,23 @@ export function donutOption(slices: Slice[], mark: Mark | null, theme: Theme, mo
       text: money.short(sum(slices.map((slice) => slice.amount))),
       left: 'center',
       top: 'middle',
-      textStyle: { color: theme.text, fontSize: 24, fontWeight: 600, fontFamily: 'system-ui, sans-serif' },
+      textStyle: { color: theme.text, fontSize: 22, fontWeight: 600, fontFamily: 'system-ui, sans-serif' },
     },
     series: [
       {
         id: 'donut',
         type: 'pie',
-        radius: ['58%', '94%'],
         cursor: 'pointer',
-        label: { show: false },
+        // Los nombres van pegados a los bordes y ocupan el hueco que deja el anillo.
+        label: { alignTo: 'edge', edgeDistance: 0, color: theme.text, overflow: 'truncate' },
+        labelLine: { length: 6, length2: 3 },
         itemStyle: { borderColor: theme.surface, borderWidth: 2 },
         emphasis: { scale: false },
         data: slices.map((slice) => ({ id: slice.id, name: slice.name, value: slice.amount, itemStyle: { color: colorOf(theme, slice.color), opacity: opacity(mark, slice.id, 0) } })),
       },
     ],
+    // En el móvil el anillo encoge para que se lean los nombres.
+    media: [{ query: { maxWidth: 420 }, option: donutSize(['41%', '58%'], 12, 12) }, { option: donutSize(['46%', '68%'], 13, 17) }],
   };
 }
 
