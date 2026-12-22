@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { loadConfig } from './config.ts';
@@ -12,7 +12,7 @@ import { YnabReader } from './ynab/read-client.ts';
 const SYNC_EVERY_MS = 60 * 60_000;
 
 const config = loadConfig(process.env);
-mkdirSync(config.dataDir, { recursive: true });
+checkDataDir(config.dataDir);
 
 // Los datos ficticios y los reales van en archivos distintos y nunca se mezclan.
 const dbPath = join(config.dataDir, config.ynab === null ? 'demo.sqlite' : 'ynab.sqlite');
@@ -38,6 +38,20 @@ server.listen(config.port, config.host, () => {
 
 void sync.sync();
 const timer = setInterval(() => void sync.sync(), SYNC_EVERY_MS);
+
+// Sin esta comprobación, SQLite solo diría «unable to open database file».
+function checkDataDir(folder: string): void {
+  const probe = join(folder, '.prueba-de-escritura');
+  try {
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(probe, '');
+    rmSync(probe);
+  } catch (error) {
+    console.error(`No se puede escribir en la carpeta de datos (${folder}): ${(error as Error).message}`);
+    console.error('En Docker, la carpeta data del servidor debe pertenecer al usuario 1000: sudo chown -R 1000:1000 data');
+    process.exit(1);
+  }
+}
 
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
   process.on(signal, () => {
