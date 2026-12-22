@@ -1,0 +1,21 @@
+# Credenciales
+.env
+.env.*
+!.env.example
+secrets/
+
+# Datos
+data/
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.csv
+
+# Generado
+node_modules/
+dist/
+*.log
+
