@@ -22,3 +22,6 @@ dist/
 
 # Herramientas portables del PC
 .tools/
+
+# Paquetes para subir por SFTP
+entregas/

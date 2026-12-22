@@ -2,3 +2,6 @@
 *.cmd text eol=crlf
 web/vendor/** -text
 client/vendor/** -text
+
+# No van en la entrega al servidor
+*.cmd export-ignore
