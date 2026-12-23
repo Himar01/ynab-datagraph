@@ -81,6 +81,17 @@ export const slotShort = (slot: Slot): string => (isDay(slot) ? shortDate(slot.i
 export const slotLong = (slot: Slot): string =>
   isDay(slot) ? longDate(slot.id) : `${longMonth(slot.id)}${slot.cut ? ` (días ${Number(slot.from.slice(8))} a ${Number(slot.to.slice(8))} de ${daysInMonth(slot.id)})` : ''}`;
 
+// Entre dos fechas de un gráfico, en el orden en que se han elegido: «de mar a jun de 2026» (INT-35).
+export function betweenSlots(from: Slot, to: Slot): string {
+  const name = (slot: Slot): string => (isDay(slot) ? shortDate(slot.id) : `${monthOnly(slot.id)}${slot.cut ? '*' : ''}`);
+  const [first, last] = [from.id.slice(0, 4), to.id.slice(0, 4)];
+  const [of, until] = isDay(from) ? ['del', 'al'] : ['de', 'a'];
+  // Hacia atrás van los dos años: «de sept a mar de 2026» parecería de un año al siguiente.
+  return first === last && from.id < to.id
+    ? `${of} ${name(from)} ${until} ${name(to)} de ${last}`
+    : `${of} ${name(from)} ${first} ${until} ${name(to)} ${last}`;
+}
+
 // ---------- Actualizaciones ----------
 
 const AGO = new Intl.RelativeTimeFormat('es-ES');
