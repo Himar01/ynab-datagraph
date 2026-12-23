@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { agoText, changesText, ofPeriod, periodText, slotLong, slotShort } from '../client/format.ts';
-import { comparison, daysIn, monthsBetween, presetPeriod, slotsOf, stepPeriod, wholeMonths } from '../client/period.ts';
+import { comparison, daysIn, monthsBetween, presetPeriod, slotsOf, stepPeriod, wholeMonths, wholeYear } from '../client/period.ts';
 
 const SPAN = wholeMonths('2025-10', '2026-12');
 const TODAY = '2026-12-15';
@@ -12,6 +12,13 @@ const range = (from: string, to: string) => ({ from, to });
 
 test('la lista de meses cruza el cambio de año', () => {
   assert.deepEqual(monthsBetween('2025-11', '2026-02'), ['2025-11', '2025-12', '2026-01', '2026-02']);
+});
+
+test('INT-29: un año entero solo lleva los meses que tienen datos', () => {
+  assert.deepEqual(wholeYear('2025', wholeMonths('2025-03', '2026-12')), range('2025-03-01', '2025-12-31'));
+  assert.deepEqual(wholeYear('2025', wholeMonths('2024-05', '2026-08')), range('2025-01-01', '2025-12-31'));
+  assert.deepEqual(wholeYear('2026', wholeMonths('2024-05', '2026-08')), range('2026-01-01', '2026-08-31'));
+  assert.equal(wholeYear('2023', wholeMonths('2024-05', '2026-08')), null);
 });
 
 test('INT-15: los atajos acaban en el mes actual y no se salen de los datos', () => {

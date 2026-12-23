@@ -71,6 +71,9 @@ export function clipPeriod(period: Period, span: Period): Period | null {
   return clipped.from <= clipped.to ? clipped : null;
 }
 
+// Un año natural, solo con los meses que tienen datos (INT-29). `null` si no hay ninguno.
+export const wholeYear = (year: string, span: Period): Period | null => clipPeriod(wholeMonths(`${year}-01`, `${year}-12`), span);
+
 // Mueve el periodo entero sin cambiar su duración ni salirse de los datos.
 export function stepPeriod(period: Period, direction: 1 | -1, span: Period, today: string): Period {
   if (isWhole(period)) {

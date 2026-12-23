@@ -1,15 +1,15 @@
 // Selector de fechas: flechas, atajos y calendario por meses o por días (INT-15 e INT-16).
 
 import { useEffect, useRef, useState } from 'react';
-import type { KeyboardEvent, PointerEvent } from 'react';
+import type { KeyboardEvent, PointerEvent, ReactNode } from 'react';
 
 import { longDate, longMonth, periodText, plural } from './format.ts';
 import { Arrow, Segmented } from './pieces.tsx';
-import { LENGTHS, addDays, addMonths, daysIn, daysInMonth, isWhole, lastDay, monthOf, stepPeriod, wholeMonths } from './period.ts';
+import { LENGTHS, addDays, addMonths, daysIn, daysInMonth, isWhole, monthOf, samePeriod, stepPeriod, wholeMonths, wholeYear } from './period.ts';
 import type { Period } from './period.ts';
 
-const LENGTH_NAMES: Record<number, string> = { 1: '1 m', 3: '3 m', 6: '6 m', 12: '12 m', 24: '24 m', 0: 'Todo' };
-const LENGTH_LABELS: Record<number, string> = { 1: '1 mes', 3: '3 meses', 6: '6 meses', 12: '12 meses', 24: '24 meses', 0: 'Todo el histórico' };
+const LENGTH_NAMES: Record<number, string> = { 1: '1m', 3: '3m', 6: '6m', 12: '1a', 24: '2a', 0: 'Todo' };
+const LENGTH_LABELS: Record<number, string> = { 1: '1 mes', 3: '3 meses', 6: '6 meses', 12: '1 año', 24: '2 años', 0: 'Todo el histórico' };
 
 interface PickerProps {
   period: Period;
@@ -20,7 +20,16 @@ interface PickerProps {
 }
 
 // `length` es el atajo elegido, o -1 si las fechas salen del calendario.
-export function DateFilter({ length, onLength, ...picker }: PickerProps & { length: number; onLength: (length: number) => void }) {
+export const LengthFilter = ({ length, onChange }: { length: number; onChange: (length: number) => void }) => (
+  <Segmented
+    label="Periodo"
+    options={LENGTHS.map((value) => ({ value, text: LENGTH_NAMES[value]!, label: LENGTH_LABELS[value]! }))}
+    value={length}
+    onChange={onChange}
+  />
+);
+
+export function DateFilter(picker: PickerProps) {
   const { period, span, today, onChange } = picker;
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -45,42 +54,34 @@ export function DateFilter({ length, onLength, ...picker }: PickerProps & { leng
   }, [open]);
 
   return (
-    <>
-      <div className="dates" ref={box} onKeyDown={escape}>
-        <div className="stepper">
-          <button type="button" aria-label="Periodo anterior" disabled={period.from <= span.from} onClick={() => onChange(stepPeriod(period, -1, span, today))}>
-            <Arrow back />
-          </button>
-          <button ref={button} type="button" className="now" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4" />
-            </svg>
-            <span aria-live="polite">{periodText(period)}</span>
-          </button>
-          <button type="button" aria-label="Periodo siguiente" disabled={period.to >= (isWhole(period) ? span.to : today)} onClick={() => onChange(stepPeriod(period, 1, span, today))}>
-            <Arrow />
-          </button>
-        </div>
-        {open && (
-          <>
-            <div className="shade" onClick={close} />
-            <Picker
-              {...picker}
-              onChange={(next) => {
-                onChange(next);
-                close();
-              }}
-            />
-          </>
-        )}
+    <div className="dates" ref={box} onKeyDown={escape}>
+      <div className="stepper">
+        <button type="button" aria-label="Periodo anterior" disabled={period.from <= span.from} onClick={() => onChange(stepPeriod(period, -1, span, today))}>
+          <Arrow back />
+        </button>
+        <button ref={button} type="button" className="now" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4" />
+          </svg>
+          <span aria-live="polite">{periodText(period)}</span>
+        </button>
+        <button type="button" aria-label="Periodo siguiente" disabled={period.to >= (isWhole(period) ? span.to : today)} onClick={() => onChange(stepPeriod(period, 1, span, today))}>
+          <Arrow />
+        </button>
       </div>
-      <Segmented
-        label="Periodo"
-        options={LENGTHS.map((value) => ({ value, text: LENGTH_NAMES[value]!, label: LENGTH_LABELS[value]! }))}
-        value={length}
-        onChange={onLength}
-      />
-    </>
+      {open && (
+        <>
+          <div className="shade" onClick={close} />
+          <Picker
+            {...picker}
+            onChange={(next) => {
+              onChange(next);
+              close();
+            }}
+          />
+        </>
+      )}
+    </div>
   );
 }
 
@@ -164,20 +165,28 @@ function Picker({ period, span, today, onChange }: PickerProps) {
       </button>
     );
   };
-  const sheet = (name: string, right: boolean, cells: React.ReactNode) => (
+  const sheet = (name: string, right: boolean, cells: ReactNode, title: ReactNode = <span>{name}</span>) => (
     <div key={name} className={right ? undefined : 'only-wide'}>
       <div className="picker-name">
         {right ? turn(-1, 'only-narrow') : turn(-1)}
-        <span>{name}</span>
+        {title}
         {right && turn(1)}
       </div>
       {cells}
     </div>
   );
-  const year = (name: string, right: boolean) =>
-    sheet(name, right, (
-      <div className="cells months">{MONTH_NAMES.map((text, index) => cell(`${name}-${two(index + 1)}`, text, longMonth(`${name}-${two(index + 1)}`)))}</div>
-    ));
+  const year = (name: string, right: boolean) => {
+    const whole = wholeYear(name, span);
+    return sheet(
+      name,
+      right,
+      <div className="cells months">{MONTH_NAMES.map((text, index) => cell(`${name}-${two(index + 1)}`, text, longMonth(`${name}-${two(index + 1)}`)))}</div>,
+      // El nombre elige el año entero (INT-29).
+      <button type="button" className="whole" aria-label={`Todo ${name}`} aria-pressed={whole !== null && samePeriod(whole, chosen)} disabled={whole === null} onClick={() => onChange(whole!)}>
+        {name}
+      </button>,
+    );
+  };
   const month = (id: string, right: boolean) => {
     // Lunes es 0.
     const offset = (new Date(`${id}-01T00:00:00Z`).getUTCDay() + 6) % 7;
@@ -192,11 +201,6 @@ function Picker({ period, span, today, onChange }: PickerProps) {
     ));
   };
 
-  const thisYear = Number(current.slice(0, 4));
-  const wholeYear = (value: number): Period => ({
-    from: `${value}-01-01` < span.from ? span.from : `${value}-01-01`,
-    to: `${value}-12-31` > span.to ? span.to : lastDay(`${value}-12`),
-  });
   return (
     <div ref={box} className="picker" role="dialog" aria-label="Elegir fechas" tabIndex={-1} onKeyDown={move}>
       <div className="picker-top">
@@ -209,10 +213,7 @@ function Picker({ period, span, today, onChange }: PickerProps) {
             setStart(null);
           }}
         />
-        <div className="quick">
-          <button type="button" onClick={() => onChange(wholeYear(thisYear))}>Este año</button>
-          <button type="button" disabled={`${thisYear - 1}-12` < first} onClick={() => onChange(wholeYear(thisYear - 1))}>Año pasado</button>
-        </div>
+        <button type="button" onClick={() => onChange(wholeYear(current.slice(0, 4), span)!)}>Este año</button>
       </div>
       <div className="picker-body">
         {byDays ? [month(addMonths(at, -1), false), month(at, true)] : [year(String(Number(at.slice(0, 4)) - 1), false), year(at.slice(0, 4), true)]}
@@ -221,7 +222,7 @@ function Picker({ period, span, today, onChange }: PickerProps) {
         <span>
           <b>{periodText(chosen)}</b> {byDays && <small>{plural(daysIn(chosen), 'día', 'días')}</small>}
         </span>
-        <small role="status">{start === null ? 'Pulsa el inicio' : 'Pulsa el final'}</small>
+        <small role="status">{start !== null ? 'Pulsa el final' : byDays ? 'Pulsa el inicio' : 'Pulsa el inicio o un año'}</small>
       </div>
     </div>
   );

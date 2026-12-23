@@ -1,13 +1,13 @@
 // Piezas que comparten varias secciones.
 
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 
 import {
-  NONE, byClass, byClassAmount, className, classIdOf, classNameOf, classesOf, isGroupExcluded, nameOf, shareOf, sum, toggle, toggleCategory, toggleGroup,
+  NONE, byClassAmount, className, classIdOf, classNameOf, classesOf, nameOf, shareOf, sum, toggle,
 } from './calc.ts';
-import type { By, Flow, Group, Line, Model, Path } from './calc.ts';
-import { DateFilter } from './DatePicker.tsx';
+import type { By, Flow, Line, Model, Path } from './calc.ts';
+import { DateFilter, LengthFilter } from './DatePicker.tsx';
 import { readLevels } from './detail.ts';
 import type { Level } from './detail.ts';
 import { percent, plural, shortDate } from './format.ts';
@@ -15,6 +15,9 @@ import type { Money } from './format.ts';
 import type { Mark } from './options.ts';
 import { readPeriod } from './period.ts';
 import type { Period, Slot } from './period.ts';
+import { categoryList, chipsOf, exclusionsOf, flatList, marksOf } from './pick.ts';
+import type { PickPart } from './pick.ts';
+import { PickMenu } from './PickMenu.tsx';
 import { Arrow, Segmented } from './pieces.tsx';
 import { lengthOf, withPeriod } from './state.ts';
 import type { View } from './state.ts';
@@ -75,82 +78,82 @@ export function Tabs({ label, tabs }: { label: string; tabs: { name: string; hre
 
 // ---------- Filtros globales ----------
 
-// Con `datesOnly` no se ofrecen cuentas ni categorías.
+// Dónde acaba lo que en el móvil queda por encima de la fecha (INT-28). En el ordenador es 0: no hay nada escondido.
+export function pageStart(): number {
+  const more = document.querySelector<HTMLElement>('.over .more');
+  return more ? more.offsetTop + more.offsetHeight : 0;
+}
+
+// Con `datesOnly` no se ofrecen cuentas ni categorías, y en el móvil no se esconde nada.
 export function FilterBar({ context, datesOnly = false }: { context: Context; datesOnly?: boolean }) {
   const { model, view, period } = context;
+  const accounts = useMemo(() => accountList(model), [model]);
+  const categories = useMemo(() => filterList(model), [model]);
+  const under = useScrolledUnder();
   return (
-    <div className="filters">
-      <DateFilter
-        period={period}
-        span={model.span}
-        today={model.today}
-        length={view.r === '' ? lengthOf(view) : -1}
-        onLength={(n) => go({ n, r: '', dr: '' })}
-        onChange={(next) => go({ ...withPeriod(next, model.span), dr: '' })}
-      />
-      {!datesOnly && (
-        <>
-          <Menu title="Cuentas">
-            {model.accounts
-              .filter((account) => Object.keys(account.changes).length > 0)
-              .map((account) => (
-                <Check key={account.id} checked={!view.xa.includes(account.id)} onChange={() => go({ xa: toggle(view.xa, account.id) })}>
-                  {account.name}
-                </Check>
-              ))}
-          </Menu>
-          <CategoryMenu model={model} excluded={view.xc} />
-          <ActiveFilters context={context} />
-        </>
-      )}
+    <div className={datesOnly ? 'filters' : 'filters over'}>
+      <div className={under ? 'dateline under' : 'dateline'}>
+        <DateFilter period={period} span={model.span} today={model.today} onChange={(next) => go({ ...withPeriod(next, model.span), dr: '' })} />
+        {!datesOnly && <FiltersButton active={view.xa.length + view.xc.length > 0} />}
+      </div>
+      <div className="more">
+        <LengthFilter length={view.r === '' ? lengthOf(view) : -1} onChange={(n) => go({ n, r: '', dr: '' })} />
+        {!datesOnly && (
+          <>
+            <PickMenu title="Cuentas" noun="cuenta" parts={accounts} marked={marksOf(accounts, view.xa)} onDone={(marked) => go({ xa: exclusionsOf(accounts, marked) })} />
+            <PickMenu
+              title="Categorías"
+              noun="categoría"
+              searchable
+              parts={categories}
+              marked={marksOf(categories, view.xc)}
+              onDone={(marked) => go({ xc: exclusionsOf(categories, marked) })}
+            />
+          </>
+        )}
+      </div>
+      {!datesOnly && <ActiveFilters view={view} accounts={accounts} categories={categories} />}
     </div>
   );
 }
 
-function CategoryMenu({ model, excluded }: { model: Model; excluded: string[] }) {
-  const [open, setOpen] = useState<string[]>([]);
-  const { groups, categories } = model.filterable;
-  const rowOf = (group: Group) => {
-    const own = categories.filter((category) => category.groupId === group.id);
-    const out = isGroupExcluded(excluded, group.id, categories);
-    const isOut = (id: string) => out || excluded.includes(id);
-    const expanded = open.includes(group.id);
-    return (
-      <div key={group.id}>
-        <div className="menu-row">
-          <Check
-            checked={!out}
-            partial={!out && own.some((category) => isOut(category.id))}
-            onChange={() => go({ xc: toggleGroup(excluded, group.id, categories) })}
-          >
-            <b title={group.name}>{group.short}</b>
-          </Check>
-          {own.some((category) => category.id !== group.id) && (
-            <button type="button" aria-label={`Categorías de ${group.short}`} aria-expanded={expanded} onClick={() => setOpen(toggle(open, group.id))}>
-              <Arrow turned={expanded} />
-            </button>
-          )}
-        </div>
-        {expanded && (
-          <div className="menu-inner">
-            {own.map((category) => (
-              <Check key={category.id} checked={!isOut(category.id)} onChange={() => go({ xc: toggleCategory(excluded, category, categories) })}>
-                {category.name}
-              </Check>
-            ))}
-          </div>
-        )}
-      </div>
-    );
-  };
-  return (
-    <Menu title="Categorías">
-      {byClass(model, groups, (group) => group.id).map((part) => (
-        <MenuPart key={part.id} name={part.name}>{part.items.map(rowOf)}</MenuPart>
-      ))}
-    </Menu>
-  );
+// En el móvil, si hay algo pasando por debajo de la fecha.
+function useScrolledUnder(): boolean {
+  const [under, setUnder] = useState(false);
+  useEffect(() => {
+    const look = () => {
+      const start = pageStart();
+      setUnder(start > 0 && window.scrollY > start + 2);
+    };
+    window.addEventListener('scroll', look, { passive: true });
+    return () => window.removeEventListener('scroll', look);
+  }, []);
+  return under;
 }
+
+// Las cuentas que nunca han tenido dinero no se ofrecen.
+const accountList = (model: Model): PickPart[] => flatList(model.accounts.filter((account) => Object.keys(account.changes).length > 0));
+
+const filterList = (model: Model): PickPart[] =>
+  categoryList(model, model.filterable.groups.map(({ id, short }) => ({ id, name: short })), model.filterable.categories);
+
+// En el móvil, lleva a los filtros que quedan por encima, y de vuelta (INT-31).
+const FiltersButton = ({ active }: { active: boolean }) => (
+  <button
+    type="button"
+    className="round only-narrow"
+    aria-label={active ? 'Ver los filtros. Hay alguno puesto' : 'Ver los filtros'}
+    onClick={() => {
+      const start = pageStart();
+      window.scrollTo({ top: window.scrollY < start - 8 ? start : 0, behavior: isCalm() ? 'auto' : 'smooth' });
+    }}
+  >
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M4 7h16M7 12h10M10 17h4" />
+    </svg>
+    {active && <i className="dot" />}
+  </button>
+);
 
 // Un apartado de un menú con el nombre de su clase, si la hay.
 export const MenuPart = ({ name, children }: { name: string; children: ReactNode }) => (
@@ -160,83 +163,28 @@ export const MenuPart = ({ name, children }: { name: string; children: ReactNode
   </div>
 );
 
-const MAX_CHIPS = 3;
-
-function ActiveFilters({ context: { model, view } }: { context: Context }) {
-  const named = (ids: string[], items: { id: string; name: string; short?: string }[]) =>
-    ids.flatMap((id) => {
-      const item = items.find((candidate) => candidate.id === id);
-      return item ? [{ id, name: item.short ?? item.name, klass: item.short === undefined ? '' : classNameOf(model, id) }] : [];
-    });
-  const chips = (key: 'xa' | 'xc', noun: string, items: { id: string; name: string; klass: string }[]) =>
-    items.length > MAX_CHIPS
-      ? [{ id: key, name: `${items.length} ${noun}`, klass: '', remove: () => go({ [key]: [] }) }]
-      : items.map((item) => ({ ...item, remove: () => go({ [key]: view[key].filter((id) => id !== item.id) }) }));
-
-  const all = [
-    ...chips('xa', 'cuentas', named(view.xa, model.accounts)),
-    ...chips('xc', 'categorías o grupos', named(view.xc, [...model.filterable.groups, ...model.filterable.categories.filter((item) => item.id !== item.groupId)])),
+// Dice qué se está viendo, y deja quitarlo (INT-6, INT-30).
+function ActiveFilters({ view, accounts, categories }: { view: View; accounts: PickPart[]; categories: PickPart[] }) {
+  const chips = [
+    ...chipsOf(accounts, view.xa, 'cuentas').map(({ text, excluded }) => ({ text, remove: () => go({ xa: excluded }) })),
+    ...chipsOf(categories, view.xc, 'categorías').map(({ text, excluded }) => ({ text, remove: () => go({ xc: excluded }) })),
   ];
-  if (all.length === 0 && view.r === '') return null;
+  if (chips.length === 0 && view.r === '') return null;
   return (
     <ul className="chips" aria-label="Filtros activos">
-      {all.map((chip) => (
-        <li key={chip.id}>
-          <button type="button" onClick={chip.remove} aria-label={`Quitar el filtro: sin ${chip.name}`}>
-            Sin {chip.name} {chip.klass && <small>{chip.klass}</small>} <span aria-hidden="true">×</span>
+      {chips.map(({ text, remove }) => (
+        <li key={text}>
+          <button type="button" onClick={remove} aria-label={`Quitar el filtro: ${text}`}>
+            <span>{text}</span> <span aria-hidden="true">×</span>
           </button>
         </li>
       ))}
       <li>
         <button type="button" className="link" onClick={() => go({ n: -1, r: '', dr: '', xa: [], xc: [] })}>
-          {all.length > 0 ? 'Quitar filtros' : 'Volver a hoy'}
+          {chips.length > 0 ? 'Quitar filtros' : 'Volver a hoy'}
         </button>
       </li>
     </ul>
-  );
-}
-
-export function Menu({ title, children }: { title: string; children: ReactNode }) {
-  const box = useRef<HTMLDetailsElement>(null);
-  useEffect(() => {
-    const outside = (event: Event) => {
-      if (!box.current!.contains(event.target as Node)) box.current!.open = false;
-    };
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || !box.current!.open) return;
-      // Esc cierra solo lo de encima: el panel sigue abierto.
-      event.preventDefault();
-      box.current!.open = false;
-      box.current!.querySelector('summary')!.focus();
-    };
-    document.addEventListener('pointerdown', outside);
-    document.addEventListener('keydown', escape);
-    return () => {
-      document.removeEventListener('pointerdown', outside);
-      document.removeEventListener('keydown', escape);
-    };
-  }, []);
-  return (
-    <details className="menu" ref={box}>
-      <summary>{title}</summary>
-      <div className="menu-panel">{children}</div>
-    </details>
-  );
-}
-
-export function Check({ checked, partial = false, onChange, children }: { checked: boolean; partial?: boolean; onChange: () => void; children: ReactNode }) {
-  return (
-    <label className="check">
-      <input
-        type="checkbox"
-        checked={checked}
-        ref={(input) => {
-          if (input) input.indeterminate = partial;
-        }}
-        onChange={onChange}
-      />
-      <span>{children}</span>
-    </label>
   );
 }
 

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  OTHER, ROOT, applyFilters, breakdown, inPeriod, monthSummary, movements, netWorth, shareOf, spendingIn, sumBySlot, toggleCategory, toggleGroup,
+  OTHER, ROOT, applyFilters, breakdown, inPeriod, monthSummary, movements, netWorth, shareOf, spendingIn, sumBySlot,
   totals, withShortNames,
 } from '../client/calc.ts';
 import type { By, Model } from '../client/calc.ts';
@@ -196,15 +196,6 @@ test('INT-6: los filtros de cuentas y categorías', () => {
     assert.deepEqual(result(['banco'], []), [0, 300]);
     assert.deepEqual(result([], ['casa']), [2000, 5]);
     assert.deepEqual(result([], ['comida', 'futuro']), [2000, 40]);
-
-    const all = model.categories;
-    const food = all.find((item) => item.id === 'comida')!;
-    assert.deepEqual(toggleGroup([], 'casa', all), ['casa']);
-    assert.deepEqual(toggleGroup(['casa'], 'casa', all), []);
-    assert.deepEqual(toggleGroup(['comida'], 'casa', all), ['casa']);
-    assert.deepEqual(toggleGroup(['comida', 'luz', 'futuro'], 'casa', all), ['futuro']);
-    assert.deepEqual(toggleCategory(['casa'], food, all), ['luz']);
-    assert.deepEqual(toggleCategory(['comida'], food, all), []);
   });
 });
 

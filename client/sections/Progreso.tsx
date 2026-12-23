@@ -4,14 +4,17 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent } from 'react';
 
 import type { Settings } from '../../server/settings.ts';
-import { averageChange, byClass, followedCategories, planCategories, progressOf, sum, toggle } from '../calc.ts';
+import { averageChange, followedCategories, planCategories, progressOf, sum } from '../calc.ts';
 import type { Model, Step } from '../calc.ts';
 import type { Level } from '../detail.ts';
 import { longMonth, monthName, plural, shortMonth } from '../format.ts';
 import type { Money } from '../format.ts';
-import { Check, Menu, MenuPart, Title, isSame } from '../parts.tsx';
+import { Title, isSame } from '../parts.tsx';
 import type { SectionProps } from '../parts.tsx';
 import { addMonths, monthsIn, wholeMonths } from '../period.ts';
+import { categoryList } from '../pick.ts';
+import type { Marked } from '../pick.ts';
+import { PickMenu } from '../PickMenu.tsx';
 import { Segmented } from '../pieces.tsx';
 import type { View } from '../state.ts';
 import { go, isOpen, openDetail } from '../useView.ts';
@@ -37,6 +40,10 @@ export function Progreso(props: SectionProps & { onSave: (settings: Settings) =>
   useEffect(() => setFollow(model.settings.follow), [model.settings.follow]);
   const followed = useMemo(() => followedCategories({ ...model, settings: { ...model.settings, follow } }), [model, follow]);
   const choices = useMemo(() => planCategories(model), [model]);
+  const pickable = useMemo(() => {
+    const groups = new Map(choices.map((item) => [item.groupId, { id: item.groupId, name: item.groupName }]));
+    return categoryList(model, [...groups.values()], choices.map((item) => ({ id: item.categoryId, name: item.categoryName, groupId: item.groupId })));
+  }, [model, choices]);
   const months = useMemo(() => monthsShown(props), [model, period]);
   const list = useMemo(
     () =>
@@ -46,8 +53,10 @@ export function Progreso(props: SectionProps & { onSave: (settings: Settings) =>
     [model, followed, choices, months],
   );
 
-  async function choose(id: string) {
-    const next = toggle(followed, id);
+  async function choose(marked: Marked) {
+    // Sin cambios no se guarda nada: las cuatro de partida siguen siendo las que más tengan cada día.
+    if (marked.size === followed.length && followed.every((id) => marked.has(id))) return;
+    const next = [...marked];
     setFollow(next);
     const reason = await onSave({ ...model.settings, follow: next });
     setProblem(reason && `No se ha podido guardar: ${reason}`);
@@ -86,19 +95,16 @@ export function Progreso(props: SectionProps & { onSave: (settings: Settings) =>
             value={asTotal ? 'total' : ''}
             onChange={(v) => go({ v })}
           />
-          <Menu title="Elegir categorías">
-            <p className="muted menu-note">Se guardan para todos tus dispositivos. Sin marcar ninguna, salen las cuatro con más disponible.</p>
-            {byClass(model, choices, (item) => item.groupId).map((part) => (
-              <MenuPart key={part.id} name={part.name}>
-                {part.items.map((item, index) => (
-                  <div key={item.categoryId}>
-                    {item.groupId !== part.items[index - 1]?.groupId && <b className="menu-heading group">{item.groupName}</b>}
-                    <Check checked={followed.includes(item.categoryId)} onChange={() => choose(item.categoryId)}>{item.categoryName}</Check>
-                  </div>
-                ))}
-              </MenuPart>
-            ))}
-          </Menu>
+          <PickMenu
+            title="Elegir categorías"
+            noun="categoría"
+            searchable
+            parts={pickable}
+            marked={new Set(followed)}
+            note="Se guardan para todos tus dispositivos."
+            whenNone="Sin ninguna, salen las cuatro con más disponible"
+            onDone={choose}
+          />
         </div>
       </div>
       {problem && <p className="bad" role="alert">{problem}</p>}

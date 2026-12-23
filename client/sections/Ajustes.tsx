@@ -3,8 +3,8 @@ import { useState } from 'react';
 import type { Settings } from '../../server/settings.ts';
 import { NONE, byClass, toggle } from '../calc.ts';
 import type { Model } from '../calc.ts';
-import { Card, Check, MenuPart } from '../parts.tsx';
-import { Segmented } from '../pieces.tsx';
+import { Card, MenuPart } from '../parts.tsx';
+import { Check, Segmented } from '../pieces.tsx';
 import { APPEARANCES, setAppearance, useAppearance } from '../theme.ts';
 import type { Appearance } from '../theme.ts';
 

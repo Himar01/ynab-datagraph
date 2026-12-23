@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 
@@ -10,7 +10,7 @@ import { applyFilters, inPeriod, openDataset } from './calc.ts';
 import type { Model } from './calc.ts';
 import { agoText, changesText, dateTime, moneyFormat } from './format.ts';
 import { Panel } from './Panel.tsx';
-import { FilterBar, Tabs } from './parts.tsx';
+import { FilterBar, Tabs, pageStart } from './parts.tsx';
 import { monthOf, slotsOf } from './period.ts';
 import { APPEARANCE_NAMES, Ajustes } from './sections/Ajustes.tsx';
 import { Flujo } from './sections/Flujo.tsx';
@@ -22,7 +22,7 @@ import { Registro } from './sections/Registro.tsx';
 import { Resumen } from './sections/Resumen.tsx';
 import { LOCAL, SETTINGS_TABS, periodOf } from './state.ts';
 import type { Section, View } from './state.ts';
-import { APPEARANCES, setAppearance, useAppearance } from './theme.ts';
+import { APPEARANCES, setAppearance, useAppearance, useNarrow } from './theme.ts';
 import type { Appearance } from './theme.ts';
 import { Toast } from './Toast.tsx';
 import type { Notice } from './Toast.tsx';
@@ -76,10 +76,6 @@ function App() {
   useEffect(() => {
     load().catch(() => setError(CONNECTION_ERROR));
   }, [load]);
-
-  useEffect(() => {
-    window.scrollTo(0, 0);
-  }, [view.s]);
 
   const money = useMemo(() => moneyFormat(overview?.currency ?? null, hidden), [overview?.currency?.iso_code, hidden]);
 
@@ -192,6 +188,7 @@ function Body({ model, overview, money, onSave }: BodyProps): ReactNode {
   const props = { model, view, money, period, month: monthOf(period.to), slots, flows, inside };
 
   const content = useRef<HTMLDivElement>(null);
+  usePageStart(view.s);
 
   // Al cambiar de sección o de nivel, el teclado y los lectores de pantalla siguen en el título nuevo.
   const place = [view.s, view.l, view.g, view.c, view.p, view.o].join();
@@ -232,6 +229,20 @@ function Body({ model, overview, money, onSave }: BodyProps): ReactNode {
       <Panel {...props} content={content} syncedAt={overview.sync.syncedAt!} />
     </>
   );
+}
+
+// Cada sección empieza arriba. En el móvil, con la fecha arriba del todo: los filtros quedan por encima y aparecen al subir (INT-28).
+function usePageStart(section: string): void {
+  const narrow = useNarrow();
+  const shown = useRef('');
+  useLayoutEffect(() => {
+    const start = narrow ? pageStart() : 0;
+    // Con poco contenido no se podría bajar hasta la fecha: la página mide siempre una pantalla más lo escondido.
+    document.querySelector('main')!.style.minHeight = start === 0 ? '' : `calc(100lvh + ${start}px)`;
+    // Si solo cambia el ancho, se recoloca lo justo para que los filtros sigan escondidos.
+    if (shown.current !== section || window.scrollY < start) window.scrollTo(0, start);
+    shown.current = section;
+  }, [section, narrow]);
 }
 
 const settingsTabs = (view: View) =>

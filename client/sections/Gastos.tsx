@@ -16,7 +16,7 @@ import { BY_NAMES, Card, Change, ChartOrTable, CutNote, HiddenNote, Lines, Rows,
 import type { RowItem, SectionProps } from '../parts.tsx';
 import { comparison, monthsIn, wholeMonths } from '../period.ts';
 import type { Period } from '../period.ts';
-import { Segmented, Select } from '../pieces.tsx';
+import { Segmented } from '../pieces.tsx';
 import { LOCAL, SPENDING_TABS, samePeriodAs } from '../state.ts';
 import type { View } from '../state.ts';
 import { colorOf, useTheme } from '../theme.ts';
@@ -54,7 +54,7 @@ export function levelIn({ model, view }: Pick<SectionProps, 'model' | 'view'>): 
       : view.g !== ''
         ? ['category', 'payee']
         : view.l === '' && classesOf(model).length > 0
-          ? ['group', 'class', 'category', 'payee']
+          ? ['group', 'category', 'payee', 'class']
           : ['group', 'category', 'payee'];
   return {
     choices,
@@ -105,9 +105,11 @@ const useMark = ({ view, slots }: SectionProps, by: By) =>
     [view.det, view.dr, slots, by],
   );
 
-const BySelect = ({ choices, by }: Place) =>
+// Todas las formas de repartir el gasto, a la vista (GAS-7).
+const ByChoice = ({ choices, by }: Place) =>
   choices.length > 1 && (
-    <Select
+    <Segmented
+      className="by"
       label="Ver por"
       value={by}
       options={choices.map((value) => ({ value, text: BY_NAMES[value] }))}
@@ -180,7 +182,7 @@ function Distribution(props: SectionProps) {
       <div className="controls">
         <Trail view={view} model={model} />
         <div className="choices">
-          <BySelect {...level} />
+          <ByChoice {...level} />
           <Segmented
             label="Forma"
             options={[{ value: '', text: 'Barras' }, { value: 'donut', text: 'Anillo' }, { value: 'map', text: 'Mosaico' }]}
@@ -328,7 +330,7 @@ function Evolution(props: SectionProps) {
       <div className="controls">
         <Trail view={view} model={model} />
         <div className="choices">
-          <BySelect {...level} />
+          <ByChoice {...level} />
           <Segmented label="Forma" options={[{ value: '', text: 'Barras' }, { value: 'lines', text: 'Líneas' }]} value={lines ? 'lines' : ''} onChange={(v) => go({ v })} />
           <Segmented
             label="Medida"
@@ -435,7 +437,7 @@ function Comparison(props: SectionProps) {
       <div className="controls">
         <Trail view={view} model={model} />
         <div className="choices">
-          <BySelect {...level} />
+          <ByChoice {...level} />
           <Segmented
             label="Comparar con"
             options={[{ value: '', text: 'Periodo anterior' }, { value: 'year', text: 'Año pasado' }]}

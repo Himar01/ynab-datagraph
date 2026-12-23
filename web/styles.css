@@ -12,6 +12,15 @@
   --focus: light-dark(#257de0, #338ced);
   /* Con texto blanco encima. */
   --picked: light-dark(#1d6fcc, #2776cf);
+  /* Medidas de los controles. Con el dedo hacen falta 44 px como poco. */
+  --control: 2.75rem;
+  --control-inside: 2.45rem;
+  --control-pad: 1rem;
+  --control-text: 0.92rem;
+}
+/* Con ratón, y en la vista de ordenador, ocupan menos: 34 px (CAL-11). */
+@media (hover: hover) and (pointer: fine) and (min-width: 48.01rem) {
+  :root { --control: 2.125rem; --control-inside: 1.75rem; --control-pad: 0.85rem; --control-text: 0.86rem; }
 }
 
 * { box-sizing: border-box; min-width: 0; }
@@ -49,29 +58,29 @@ a:hover { text-decoration-color: currentColor; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 0.25rem; }
 
-button, summary, .button {
+button, .button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
-  min-height: 2.75rem;
-  padding: 0 1rem;
+  min-height: var(--control);
+  padding: 0 var(--control-pad);
   border: 1px solid var(--line);
   border-radius: 99px;
   background: none;
   color: inherit;
   font: inherit;
-  font-size: 0.92rem;
+  font-size: var(--control-text);
   white-space: nowrap;
   cursor: pointer;
 }
 .button { text-decoration: none; }
-button:hover, summary:hover, .button:hover { border-color: var(--muted); }
+button:hover, .button:hover { border-color: var(--muted); }
 button:disabled { opacity: 0.4; cursor: default; }
 button.strong { border-color: var(--text); background: var(--text); color: var(--surface); }
 button.link { min-height: 1.75rem; padding: 0; border: 0; border-radius: 0.25rem; color: var(--muted); text-align: left; text-decoration: underline; text-underline-offset: 0.2em; white-space: normal; }
 button.link:hover { color: var(--text); }
-button.more { min-height: 2.75rem; }
+button.more { min-height: var(--control); }
 /* Dato de una tabla que se puede pulsar. */
 .cell { min-height: 2rem; padding: 0 0.4rem; margin-inline: -0.4rem; border: 0; border-radius: 0.4rem; font-size: inherit; font-weight: inherit; text-decoration: underline; text-decoration-color: var(--muted); text-underline-offset: 0.2em; white-space: normal; text-align: inherit; }
 .cell:hover { background: var(--soft); }
@@ -80,17 +89,18 @@ button.more { min-height: 2.75rem; }
 
 /* Con menos de 1rem, Safari amplía la página al escribir. */
 input[type="search"], input[type="text"], select {
-  min-height: 2.75rem;
-  padding: 0 1rem;
+  min-height: var(--control);
+  padding: 0 var(--control-pad);
   border: 1px solid var(--line);
   border-radius: 99px;
   background: var(--surface);
   color: inherit;
   font: inherit;
 }
+@media (hover: hover) and (pointer: fine) and (min-width: 48.01rem) { input[type="search"], input[type="text"], select { font-size: 0.92rem; } }
 input::placeholder { color: var(--muted); opacity: 1; }
 .select { display: inline-flex; align-items: center; gap: 0.5rem; white-space: nowrap; }
-.round { flex: none; width: 2.75rem; padding: 0; }
+.round { flex: none; width: var(--control); padding: 0; }
 .round svg, .now svg { flex: none; width: 1.2rem; height: 1.2rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
 /* Marco */
@@ -136,39 +146,59 @@ header > div { display: flex; gap: 0.5rem; }
 
 /* Filtros */
 .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-bottom: 1.75rem; }
+.dateline, .more { display: contents; }
 .stepper { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 99px; }
-.stepper button { width: 2.75rem; padding: 0; border: 0; }
-.stepper .now { width: auto; min-width: 13rem; padding: 0 0.75rem; font-size: 1rem; font-weight: 600; }
+.stepper button { width: var(--control); min-height: calc(var(--control) - 2px); padding: 0; border: 0; }
+.stepper .now { width: auto; min-width: 11rem; padding: 0 0.75rem; font-size: max(var(--control-text), 0.92rem); font-weight: 600; }
 .stepper .now:hover, .now[aria-expanded="true"] { background: var(--soft); }
-.segmented { display: inline-flex; padding: 0.15rem; border: 1px solid var(--line); border-radius: 99px; }
-.segmented button { min-height: 2.45rem; padding: 0 0.85rem; border: 0; }
+.segmented { display: inline-flex; padding: 0.125rem; border: 1px solid var(--line); border-radius: 99px; }
+.segmented button { min-height: var(--control-inside); padding: 0 calc(var(--control-pad) - 0.15rem); border: 0; }
 .segmented [aria-pressed="true"] { background: var(--text); color: var(--surface); }
 .menu { position: relative; }
-.menu summary { list-style: none; }
-.menu summary::-webkit-details-marker { display: none; }
-.menu-panel {
+/* Lista de casillas: buscador, clases, grupos y elementos, y los botones siempre a la vista. */
+.pick-box {
   position: absolute;
-  z-index: 5;
-  top: 3.1rem;
+  z-index: 12;
+  top: calc(100% + 0.4rem);
   left: 0;
-  width: 20rem;
-  max-height: min(28rem, 65vh);
-  overflow-y: auto;
-  padding: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  width: 25rem;
+  overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 0.9rem;
   background: var(--surface);
   box-shadow: 0 10px 30px rgb(0 0 0 / 0.2);
+  animation: pop 0.18s ease-out;
 }
-.menu-row { display: flex; }
-.menu-row button { width: 2.75rem; padding: 0; border: 0; }
-.menu-inner { padding-left: 1.75rem; }
-.check { display: flex; flex: 1; align-items: center; gap: 0.6rem; min-height: 2.75rem; padding: 0 0.5rem; cursor: pointer; }
+.pick-box:focus { outline: none; }
+.pick-top { display: grid; gap: 0.4rem; padding: 0.75rem 0.75rem 0.5rem; }
+.pick-top:empty { padding-bottom: 0; }
+.pick-top h2 { margin: 0; padding: 0 0.25rem; }
+.pick-top .muted { padding: 0 0.25rem; }
+.pick-list { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 0 0.75rem 0.5rem; }
+.pick-list section + section { margin-top: 0.5rem; }
+.pick-list .check { border-radius: 0.5rem; line-height: 1.25; overflow-wrap: anywhere; }
+.pick-list .check:hover { background: var(--soft); }
+.pick-list .pick-class { position: sticky; z-index: 1; top: 0; background: var(--soft); font-weight: 700; }
+.pick-list .pick-group { font-weight: 600; }
+.pick-list .depth-1 { padding-left: 1.5rem; }
+.pick-list .depth-2 { padding-left: 3.1rem; }
+.pick-box .empty { padding: 2rem 0.5rem; }
+.pick-foot { padding: 0.5rem 0.75rem 0.75rem; border-top: 1px solid var(--line); }
+.pick-foot p { margin-bottom: 0.4rem; padding: 0 0.25rem; color: var(--muted); font-size: 0.86rem; }
+.pick-foot div { display: flex; align-items: center; gap: 0.35rem; }
+.pick-foot button { padding: 0 0.85rem; }
+.pick-foot button.plain { padding: 0 0.5rem; border-color: transparent; }
+.pick-foot button.plain:hover { background: var(--soft); }
+.pick-foot .cancel { margin-left: auto; }
+.check { display: flex; flex: 1; align-items: center; gap: 0.6rem; min-height: min(var(--control), 2.75rem); padding: 0 0.5rem; cursor: pointer; }
 .check b { font-weight: 600; }
 .check input { flex: none; width: 1.1rem; height: 1.1rem; margin: 0; accent-color: var(--text); }
 .chips { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-.chips button:not(.link) { border-color: var(--text); background: var(--text); color: var(--surface); }
-.chips li:last-child { padding: 0 0.5rem; }
+.chips button:not(.link) { padding-block: 0.3rem; border-color: var(--text); border-radius: 1.4rem; background: var(--text); color: var(--surface); line-height: 1.25; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.chips li { display: flex; align-items: center; }
+.chips li:last-child { padding: 0 0.25rem; }
 
 /* Lo común no se mueve: título con sitio reservado y controles siempre a la misma altura. */
 .content { transition: translate 0.26s cubic-bezier(0.2, 0.7, 0.2, 1); }
@@ -176,10 +206,8 @@ header > div { display: flex; gap: 0.5rem; }
 .title { min-height: 5.6rem; }
 .tabs + .content .title { margin-top: 1.5rem; }
 .title h1 { max-width: none; font-size: clamp(1.5rem, 2.6vw, 2.1rem); }
-.controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; min-height: calc(2.75rem + 2px); margin-bottom: 1.25rem; }
+.controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; min-height: calc(var(--control) + 2px); margin-bottom: 1.25rem; }
 .chart-note { margin-bottom: 1rem; }
-.menu-note { padding: 0.25rem 0.5rem 0.5rem; }
-.menu-heading.group { padding-top: 0.4rem; color: var(--text); }
 .menu-heading { display: block; padding: 0.75rem 0.5rem 0.1rem; color: var(--muted); font-size: 0.9rem; font-weight: 600; }
 
 /* Calendario para elegir fechas */
@@ -188,9 +216,9 @@ header > div { display: flex; gap: 0.5rem; }
 .picker {
   position: absolute;
   z-index: 12;
-  top: 3.2rem;
+  top: calc(100% + 0.4rem);
   left: 0;
-  width: 42rem;
+  width: 40rem;
   max-width: calc(100vw - 18rem);
   padding: 1.1rem;
   border: 1px solid var(--line);
@@ -201,16 +229,19 @@ header > div { display: flex; gap: 0.5rem; }
 }
 .picker:focus { outline: none; }
 .picker-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.9rem; }
-.quick { display: flex; gap: 0.5rem; }
 .picker-body { display: grid; grid-template-columns: 1fr 1fr; gap: 1.75rem; }
 .picker-name { display: grid; grid-template-columns: 2.75rem 1fr 2.75rem; align-items: center; min-height: 2.75rem; font-weight: 650; text-align: center; }
 .picker-name span { grid-column: 2; }
 .picker-name button { width: 2.75rem; padding: 0; border: 0; }
+/* El año entero (INT-29). */
+.picker-name .whole { grid-column: 2; justify-self: center; width: auto; padding: 0 1.1rem; border: 1px solid var(--line); font-size: 1rem; font-weight: 650; }
+.picker-name .whole:hover:enabled { border-color: var(--text); }
+.picker-name .whole[aria-pressed="true"] { border-color: var(--text); background: var(--text); color: var(--surface); }
 .cells { display: grid; row-gap: 0.3rem; }
 .cells.months { grid-template-columns: repeat(3, 1fr); }
 .cells.days { grid-template-columns: repeat(7, 1fr); }
-.cells button { min-height: 2.75rem; padding: 0; border: 0; border-radius: 0; font-size: 0.95rem; }
-.cells.months button { min-height: 3rem; }
+.cells button { min-height: var(--control); padding: 0; border: 0; border-radius: 0; font-size: 0.95rem; }
+.cells.months button { min-height: calc(var(--control) + 0.35rem); }
 .cells button:hover:enabled { background: var(--soft); border-radius: 0.6rem; }
 .cells .in, .cells .in:hover:enabled { border-radius: 0; background: color-mix(in srgb, var(--data) 18%, var(--surface)); }
 .cells .edge, .cells .edge:hover:enabled { background: var(--picked); color: #fff; font-weight: 650; }
@@ -482,7 +513,7 @@ del { color: var(--muted); }
 .split { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); align-items: start; gap: 2rem 3rem; }
 .split > div > * + p { margin-top: 0.75rem; }
 .split .rows + h2, .split p + h2 { margin-top: 1.75rem; }
-.chart-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 2.75rem; margin-bottom: 0.5rem; }
+.chart-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: var(--control); margin-bottom: 0.5rem; }
 .chart-head > .segmented { flex: none; }
 /* El recuadro de datos aparece junto al dedo antes de recolocarse: sin esto, ensancha la página en el móvil. */
 .chart { height: 21rem; overflow-x: clip; }
@@ -493,7 +524,7 @@ del { color: var(--muted); }
 
 .trail ol { display: flex; flex-wrap: wrap; align-items: center; }
 .trail li + li::before { content: "›"; padding: 0 0.5rem; color: var(--muted); }
-.trail a { display: inline-block; padding: 0.6rem 0; }
+.trail a { display: inline-block; padding: calc((var(--control) - 1.5rem) / 2) 0; }
 
 .tooltip p { margin-bottom: 0.25rem; color: var(--muted); }
 .tooltip div { display: grid; grid-template-columns: 0.75rem minmax(0, 1fr) auto; align-items: center; gap: 0.5rem; }
@@ -590,7 +621,7 @@ tr.inner th:first-child { padding-left: 1.75rem; font-weight: 400; }
   .grab::before { content: ""; width: 2.5rem; height: 0.3rem; border-radius: 99px; background: var(--line); }
   .panel-bar { padding-top: 0; }
   .panel-body { padding-inline: 1.25rem; }
-  .title { min-height: 7.4rem; }
+  .title { min-height: 6.7rem; }
   .tabs + .content .title { margin-top: 1.1rem; }
   .progress article { padding: 1rem; }
   .stairs .far { display: none; }
@@ -612,7 +643,6 @@ tr.inner th:first-child { padding-left: 1.75rem; font-weight: 400; }
   .only-wide { display: none; }
   .picker-top > .segmented { width: 100%; }
   .picker-top button { flex: 1; }
-  .quick { width: 100%; }
   .accounts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .accounts button { padding: 0.6rem 0.75rem; }
   .entry { grid-template-columns: 1.5rem minmax(0, 1fr); }
@@ -621,7 +651,39 @@ tr.inner th:first-child { padding-left: 1.75rem; font-weight: 400; }
   .toast { right: 0.75rem; bottom: calc(5rem + env(safe-area-inset-bottom)); }
   .filters .segmented { width: 100%; }
   .filters .segmented button { flex: 1; padding: 0; }
-  .menu-panel { position: fixed; inset: auto 0.75rem calc(5rem + env(safe-area-inset-bottom)); width: auto; max-height: 60vh; }
+  .pick-box {
+    position: fixed;
+    z-index: 15;
+    inset: auto 0 0;
+    width: auto;
+    height: 86vh;
+    height: 86dvh;
+    border: 0;
+    border-radius: 1.25rem 1.25rem 0 0;
+    animation: up 0.28s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  .pick-box.short { height: auto; max-height: 86vh; max-height: 86dvh; }
+  .pick-top { padding-top: 1.1rem; }
+  .pick-foot { padding-bottom: calc(0.75rem + env(safe-area-inset-bottom)); }
+  .pick-foot button.plain { padding: 0 0.25rem; text-decoration: underline; text-underline-offset: 0.2em; }
+
+  /* Los filtros quedan por encima de la fecha, y la página empieza en ella (INT-28). El orden: cabecera, filtros, fecha, avisos y contenido. */
+  main:has(> .over) { display: flex; flex-direction: column; padding-top: 0.75rem; }
+  main:has(> .over) > * { order: 5; }
+  main:has(> .over) > header { order: 0; margin-bottom: 0.5rem; }
+  main:has(> .over) > .notice { order: 4; }
+  main > .over { display: contents; }
+  .over > .more { order: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; padding-bottom: 0.5rem; }
+  .over > .more > .segmented { grid-column: 1 / -1; }
+  .over .menu > button { width: 100%; }
+  .over > .dateline { position: sticky; z-index: 6; top: 0; order: 2; display: flex; gap: 0.5rem; margin: 0 calc(-1 * clamp(1rem, 3vw, 2.5rem)); padding: 0.5rem clamp(1rem, 3vw, 2.5rem); background: var(--surface); }
+  .over > .dateline.under { box-shadow: 0 1px 0 var(--line); }
+  /* Con el calendario abierto, por delante del menú de abajo. */
+  .over > .dateline:has(.picker) { z-index: 15; }
+  .over > .dateline .dates { flex: 1; }
+  .over > .dateline .round { position: relative; }
+  .dot { position: absolute; top: 0.5rem; right: 0.5rem; width: 0.6rem; height: 0.6rem; border: 2px solid var(--surface); border-radius: 99px; background: var(--bad); }
+  .over > .chips { order: 3; margin: 0.25rem 0 0.75rem; }
   .figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .figures > * { padding: 0.9rem 0.75rem; }
   .figures > :nth-child(3) { border-left: 0; }
@@ -630,7 +692,9 @@ tr.inner th:first-child { padding-left: 1.75rem; font-weight: 400; }
   .choices, .controls .trail { width: 100%; }
   .choices > .segmented { flex: 1 1 8rem; }
   .choices > .segmented button { flex: 1; padding: 0 0.5rem; }
-  .choices > .select { flex: 1 1 100%; }
+  /* Los cuatro nombres solo caben a lo ancho, cada uno con su medida. */
+  .choices > .segmented.by { flex-basis: 100%; }
+  .choices > .segmented.by button { flex: auto; padding: 0; font-size: 0.86rem; }
   .select { flex: 1; }
   .select select { flex: 1; }
   .finder { flex-direction: column; }

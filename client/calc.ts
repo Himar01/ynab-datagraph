@@ -253,24 +253,6 @@ export function applyFilters(flows: Flow[], excluded: Exclusions): Flow[] {
 export const toggle = (list: string[], id: string): string[] =>
   list.includes(id) ? list.filter((item) => item !== id) : [...list, id];
 
-// Quitar un grupo quita todas sus categorías. Devolver una sola deja fuera las demás.
-export function toggleGroup(excluded: string[], groupId: string, categories: Category[]): string[] {
-  const own = new Set(categories.filter((category) => category.groupId === groupId).map((category) => category.id));
-  const rest = excluded.filter((id) => id !== groupId && !own.has(id));
-  return isGroupExcluded(excluded, groupId, categories) ? rest : [...rest, groupId];
-}
-
-export function toggleCategory(excluded: string[], category: Category, categories: Category[]): string[] {
-  if (!excluded.includes(category.groupId)) return toggle(excluded, category.id);
-  const siblings = categories.filter((item) => item.groupId === category.groupId && item.id !== category.id);
-  return [...excluded.filter((id) => id !== category.groupId), ...siblings.map((item) => item.id)];
-}
-
-export function isGroupExcluded(excluded: string[], groupId: string, categories: Category[]): boolean {
-  const own = categories.filter((category) => category.groupId === groupId);
-  return excluded.includes(groupId) || (own.length > 0 && own.every((category) => excluded.includes(category.id)));
-}
-
 // ---------- Periodos ----------
 
 export const inPeriod = (flows: Flow[], period: Period): Flow[] => flows.filter((flow) => flow.date >= period.from && flow.date <= period.to);
@@ -746,7 +728,7 @@ export type Line = Pick<Flow, 'date' | 'payeeName' | 'categoryName' | 'accountNa
 // Con el signo que se ve en el banco: los gastos restan.
 export const signed = (flow: Line): number => (flow.isIncome ? flow.amount : 0 - flow.amount);
 
-const plain = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+export const plain = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 // Busca cada palabra en beneficiario, categoría, cuenta y nota, sin distinguir acentos ni mayúsculas (MOV-1).
 export function searchFlows<T extends Line>(flows: T[], query: string): T[] {
