@@ -85,7 +85,8 @@ export function useCompareDrag(box: RefObject<HTMLElement | null>, chart: RefObj
       window.addEventListener('mousemove', quiet, options);
       window.addEventListener('pointerup', stop, options);
       window.addEventListener('pointercancel', stop, options);
-      window.addEventListener('blur', stop, options);
+      // Sin `capture`: con él llegaría también cuando un botón pierde el foco al pulsar el gráfico.
+      window.addEventListener('blur', stop, { signal: during.signal });
       window.addEventListener('keydown', (key) => {
         if (key.key !== 'Escape' || !press?.on) return;
         key.stopPropagation();
