@@ -31,6 +31,10 @@ const DARK: Theme = {
   other: '#6f6f6f',
 };
 
+// Para el mosaico y el anillo: los mismos colores, más apagados, que admiten letra blanca encima (GAS-8, GAS-9). Contraste de 5 como poco.
+const TILES = ['#396fb6', '#b4512e', '#00715c', '#936619', '#ad4e78', '#2f7e35', '#6b5ed2'];
+export const tileColor = (slot: number | null): string => (slot === null ? '#6b6f74' : TILES[slot]!);
+
 export const colorOf = (theme: Theme, slot: number | null): string => (slot === null ? theme.other : theme.series[slot]!);
 
 // Un hook por consulta: `matchMedia` avisa solo cuando cambia el resultado.

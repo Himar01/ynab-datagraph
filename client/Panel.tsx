@@ -5,7 +5,7 @@ import type { PointerEvent as ReactPointerEvent, ReactNode, RefObject } from 're
 
 import { getRegister } from './api.ts';
 import {
-  OTHER, ROOT, classNameOf, inPeriod, nameOf, netWorth, orderOf, paletteOf, progressOf, shareOf, spendingIn, sum, sumBySlot, toggle, totals,
+  OTHER, ROOT, classNameOf, inPeriod, nameOf, netWorth, paletteOf, progressOf, shareOf, spendingIn, sum, sumBySlot, toggle, totals,
 } from './calc.ts';
 import type { By, Flow, Line, Model, Path } from './calc.ts';
 import { flowsOf, groupOf, innerKind, meanOf, pathTo, piecesOf, readLevels, readOthers, usualOf, yearOf } from './detail.ts';
@@ -17,10 +17,10 @@ import type { SectionProps } from './parts.tsx';
 import { addDays, daysIn, lastDay, monthOf, readPeriod, samePeriod, wholeMonths } from './period.ts';
 import type { Period } from './period.ts';
 import { Arrow } from './pieces.tsx';
-import { chartSeries, itemsPerPage, levelIn } from './sections/Gastos.tsx';
+import { chartSeries, drawnRange, levelIn, paintOf, tileSlot } from './sections/Gastos.tsx';
 import { LOCAL, samePeriodAs, withPeriod } from './state.ts';
 import type { View } from './state.ts';
-import { colorOf, useNarrow, useTheme } from './theme.ts';
+import { useNarrow, useTheme } from './theme.ts';
 import type { Theme } from './theme.ts';
 import { LOAD_ERROR, useLoaded } from './useLoaded.ts';
 import { backInDetail, closeDetail, go, linkTo, scopeDetail } from './useView.ts';
@@ -220,10 +220,11 @@ function nameFor(model: Model, levels: Level[], scope: Period): string {
 function colorFor(theme: Theme, model: Model, view: View, base: Path, levels: Level[], seen: Flow[]): string {
   const { kind, id } = levels.find((level) => level.kind !== 'net') ?? levels[0]!;
   if (isBy(kind)) {
-    const first = view.o * itemsPerPage(view);
-    return colorOf(theme, paletteOf(model, base, kind, orderOf(model, seen, base, kind).ids.slice(first)).get(id) ?? null);
+    const { ids, from } = drawnRange(model, view, seen, base, kind);
+    const slotOf = tileSlot(model, view, seen, base, kind);
+    return paintOf(theme, view)(slotOf ? slotOf(id) : paletteOf(model, base, kind, ids.slice(from)).get(id) ?? null);
   }
-  if (kind === 'other') return theme.other;
+  if (kind === 'other') return paintOf(theme, view)(null);
   if (kind === 'net') return theme.text;
   if (kind === 'in' || kind === 'payer') return theme.series[2]!;
   return kind === 'out' && view.s !== 'gastos' ? theme.series[1]! : theme.series[0]!;
@@ -378,7 +379,8 @@ function Share({ model, view, flows, levels, base, scope, seen, total }: DetailP
   if (kind === 'group' && model.settings.aside.includes(id)) return null;
   const around = outer.length > 0 ? flowsOf(model, flows, base, outer, seen) : spendingIn(flows, base);
   // En la página «Otros» es una sola parte, con sus devoluciones ya restadas.
-  const others = new Set(outer.length === 0 ? orderOf(model, seen, base, by).ids.slice((view.o + 1) * itemsPerPage(view)) : []);
+  const { ids, until } = drawnRange(model, view, seen, base, by);
+  const others = new Set(outer.length === 0 ? ids.slice(until) : []);
   const pieces = piecesOf(model, inPeriod(around, scope), by);
   const amountsOf = (inOthers: boolean): number[] => pieces.filter((piece) => others.has(piece.id) === inOthers).map((piece) => piece.amount);
   const share = shareOf(total, [...amountsOf(false), sum(amountsOf(true))]);

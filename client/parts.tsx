@@ -237,6 +237,8 @@ export interface RowItem {
   // Lo que se abre en el panel al pulsarla.
   level?: Level;
   scope?: Period;
+  // Qué cambia al entrar en ella con su flecha (INT-36).
+  into?: Partial<View> | null;
 }
 
 // Se lee sin pasar el ratón y funciona igual al tocar. Con `off`, el cuadro de cada fila la quita o la devuelve (INT-1).
@@ -251,8 +253,8 @@ export function Rows({ items, view, off, diverging = false, inside = [] }: {
   const box = useGlide();
   const largest = Math.max(1, ...items.map((item) => Math.abs(item.amount)));
   return (
-    <ul ref={box} className={off ? 'rows with-toggle' : 'rows'}>
-      {items.map(({ id, name, note, heading, value, amount, color, level, scope }) => {
+    <ul ref={box} className={`rows${off ? ' with-toggle' : ''}${items.some((item) => item.into) ? ' with-enter' : ''}`}>
+      {items.map(({ id, name, note, heading, value, amount, color, level, scope, into }) => {
         const shown = !off?.includes(id);
         const content = (
           <>
@@ -279,6 +281,11 @@ export function Rows({ items, view, off, diverging = false, inside = [] }: {
               </button>
             ) : (
               <div className="row">{content}</div>
+            )}
+            {into && (
+              <button type="button" className="round enter-row" aria-label={`Entrar en ${name}`} title={`Entrar en ${name}`} onClick={() => go(into)}>
+                <Arrow />
+              </button>
             )}
           </li>
         );
@@ -462,7 +469,8 @@ export function Trail({ view, model }: { view: View; model: Model }) {
   // Se ve la clase del grupo aunque no se haya entrado por ella.
   const klass = view.l || (view.g !== '' && !model.settings.aside.includes(view.g) && classesOf(model).length > 0 ? classIdOf(model, view.g) : '');
   const steps = [
-    { name: 'Todos los gastos', href: linkTo(view, { ...back, l: '', g: '', c: '' }) },
+    // Quien ha entrado por una clase vuelve a las clases (INT-37).
+    { name: 'Todos los gastos', href: linkTo(view, { ...back, l: '', g: '', c: '', by: view.l !== '' ? 'class' : '' }) },
     ...(klass !== '' ? [{ name: className(model, klass), href: linkTo(view, { ...back, l: klass, g: '', c: '' }) }] : []),
     ...(view.g !== '' ? [{ name: nameOf(model, 'group', view.g), href: linkTo(view, { ...back, c: '' }) }] : []),
     ...(view.c !== '' && view.c !== view.g ? [{ name: nameOf(model, 'category', view.c), href: linkTo(view, back) }] : []),

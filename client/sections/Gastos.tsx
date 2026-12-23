@@ -1,27 +1,30 @@
 import { useMemo } from 'react';
 
 import {
-  OTHER, PALETTE_SIZE, asideGroups, breakdown, classesOf, comparePeriods, dailySpending, lastComparableDay, nameOf, planOf, shareOf,
-  spendingIn, sum, sumBySlot, totals, usedShare, withClass,
+  NONE, OTHER, PALETTE_SIZE, asideGroups, breakdown, classesOf, comparePeriods, dailySpending, groupColors, idOf, lastComparableDay, nameOf,
+  orderOf, planOf, rangeOf, shareOf, spendingIn, sum, sumBySlot, totals, usedShare, withClass,
 } from '../calc.ts';
-import type { Breakdown, By, Difference, Model, Path, PlanRow, Series } from '../calc.ts';
+import type { Breakdown, By, Difference, Flow, Fold, Model, Path, PlanRow, Series } from '../calc.ts';
 import { Chart } from '../Chart.tsx';
 import { compareSlots, inMoney } from '../compare.ts';
 import { CompareHint } from '../CompareLayer.tsx';
-import { othersId } from '../detail.ts';
+import { groupOf, othersId } from '../detail.ts';
 import type { Level } from '../detail.ts';
 import { inPeriodText, longDate, longMonth, ofPeriod, percent, periodText, plural, shortDate, slotShort } from '../format.ts';
 import type { Money } from '../format.ts';
-import { donutOption, mosaicOption, spendingOption } from '../options.ts';
-import type { Slice } from '../options.ts';
+import { enter, leave } from '../levels.ts';
+import { Mosaic } from '../Mosaic.tsx';
+import { spendingOption } from '../options.ts';
 import { BY_NAMES, Card, Change, ChartOrTable, CutNote, HiddenNote, Lines, Rows, Title, Trail, WithShare, classRows, markOf, pathOf } from '../parts.tsx';
 import type { RowItem, SectionProps } from '../parts.tsx';
 import { comparison, monthsIn, wholeMonths } from '../period.ts';
 import type { Period } from '../period.ts';
 import { Segmented } from '../pieces.tsx';
+import { Ring } from '../Ring.tsx';
+import type { Part } from '../shares.tsx';
 import { LOCAL, SPENDING_TABS, samePeriodAs } from '../state.ts';
 import type { View } from '../state.ts';
-import { colorOf, useTheme } from '../theme.ts';
+import { colorOf, tileColor, useTheme } from '../theme.ts';
 import type { Theme } from '../theme.ts';
 import { go, isOpen, linkTo, openDetail } from '../useView.ts';
 
@@ -70,13 +73,41 @@ const useLevel = ({ model, view }: SectionProps): Place => useMemo(() => levelIn
 
 // En las barras y en el mosaico cada elemento lleva su nombre: caben más que colores hay en la paleta.
 const NAMED_ITEMS = 20;
-export const itemsPerPage = (view: View): number => (view.tab === 'evo' || view.v === 'donut' ? PALETTE_SIZE : NAMED_ITEMS);
+// Lo que no llega a esta parte sería un cuadro sin sitio para nada (GAS-8).
+const LEAST_TILE = 0.01;
+const MOST_TILES = 30;
+const isMosaic = (view: View): boolean => view.s === 'gastos' && view.tab === '' && view.v === 'map';
+const foldOf = (view: View, by: By): Fold =>
+  isMosaic(view) && (by === 'category' || by === 'payee')
+    ? { size: MOST_TILES, least: LEAST_TILE }
+    : { size: view.tab === 'evo' || view.v === 'donut' ? PALETTE_SIZE : NAMED_ITEMS, least: 0 };
+
+// Qué tramo de un nivel se está dibujando. Lo que sigue está en «Otros».
+export function drawnRange(model: Model, view: View, seen: Flow[], path: Path, by: By): { ids: string[]; from: number; until: number } {
+  const { ids, amounts } = orderOf(model, seen, path, by);
+  const [from, until] = rangeOf(ids.map((id) => amounts.get(id)!), view.o, foldOf(view, by));
+  return { ids, from, until };
+}
+
+// En el mosaico, una categoría lleva el color de su grupo: su nombre ya está escrito dentro.
+export function tileSlot(model: Model, view: View, seen: Flow[], path: Path, by: By): ((id: string) => number | null) | null {
+  if (!isMosaic(view) || by !== 'category') return null;
+  const colors = groupColors(model, seen, path);
+  return (id) => colors.get(id === NONE ? NONE : groupOf(model, id)) ?? null;
+}
+
+// El color con el que se dibuja en esta vista. El anillo y el mosaico comparten los tonos apagados.
+export const paintOf = (theme: Theme, view: View) => (slot: number | null): string =>
+  isMosaic(view) || (view.s === 'gastos' && view.tab === '' && view.v === 'donut') ? tileColor(slot) : colorOf(theme, slot);
 
 // Lo que se dibuja en Distribución y en Evolución.
 export function chartSeries({ model, view, inside, period, slots }: SectionProps): Breakdown {
   const { path, by } = levelIn({ model, view });
   const ids = view.tab === 'evo' ? slots.map((slot) => slot.id) : monthsIn(period);
-  return breakdown(model, inside, path, by, ids, view.o, itemsPerPage(view));
+  const { size, least } = foldOf(view, by);
+  const found = breakdown(model, inside, path, by, ids, view.o, size, least);
+  const slotOf = tileSlot(model, view, inside, path, by);
+  return slotOf ? { ...found, series: found.series.map((item) => ({ ...item, color: item.id === OTHER ? null : slotOf(item.id) })) } : found;
 }
 
 function useSeries(props: SectionProps) {
@@ -97,9 +128,8 @@ const listInClasses = (model: Model, view: View, rows: RowItem[], money: Money):
 // Una columna más en las tablas de grupos.
 const classColumn = (klass: string | undefined): string[] => (klass ? [klass] : []);
 
-// Lo que se abre al pulsar un elemento del gráfico.
-const levelOf = (view: View, by: By, id: string): Level =>
-  id === OTHER ? { kind: 'other', id: othersId(by, (view.o + 1) * itemsPerPage(view)) } : { kind: by, id };
+// Lo que se abre al pulsar un elemento del gráfico. «Otros» empieza en `until`.
+const levelOf = (by: By, until: number, id: string): Level => (id === OTHER ? { kind: 'other', id: othersId(by, until) } : { kind: by, id });
 
 const useMark = ({ view, slots }: SectionProps, by: By) =>
   useMemo(
@@ -144,7 +174,7 @@ function Distribution(props: SectionProps) {
   const theme = useTheme();
   const level = useLevel(props);
   const { by, path, place } = level;
-  const { series, empty } = useSeries(props);
+  const { series, empty, until, rest } = useSeries(props);
   const spending = useMemo(() => spendingIn(inside, path), [inside, path]);
   const total = sum(spending.map((flow) => flow.amount));
   const biggest = useMemo(() => [...spending].sort((a, b) => b.amount - a.amount).filter((flow) => flow.amount > 0), [spending]);
@@ -156,18 +186,30 @@ function Distribution(props: SectionProps) {
     name: item.name,
     amount: item.total,
     color: 'var(--good)',
-    level: levelOf(view, by, item.id),
+    level: levelOf(by, until, item.id),
     value: <span className="good">+{money.short(0 - item.total)}</span>,
   }));
   const form = view.v === 'donut' || view.v === 'map' ? view.v : '';
   const mark = useMark(props, by);
-  const option = useMemo(() => {
-    const slices: Slice[] = visible.map((item) => ({ id: item.id, name: item.name, klass: item.klass, color: item.color, amount: item.total }));
-    const marked = mark && { ...mark, slots: null };
-    return form === 'map' ? mosaicOption(slices, marked, theme, money) : donutOption(slices, marked, theme, money);
-  }, [visible, form, mark, theme, money]);
+  const paint = paintOf(theme, view);
+  const counts = useMemo(() => countInside(spending, by, rest), [spending, by, rest]);
+  const parts = useMemo(() => {
+    const list = visible.map((item): Part => ({
+      id: item.id, name: item.name, klass: item.klass, color: paint(item.color), amount: item.total,
+      level: levelOf(by, until, item.id), count: counts.get(item.id) ?? '', into: enter(view, by, item.id),
+    }));
+    return form === 'map' ? list.sort((a, b) => b.amount - a.amount) : list;
+  }, [visible, form, theme, by, until, counts, view.l, view.g, view.c, view.by, view.o]);
   const amounts = visible.map((item) => item.total);
-  const list = items.map((item) => seriesRow(item, amounts, theme, money, levelOf(view, by, item.id), view.off));
+  const list = items.map((item) => ({
+    ...seriesRow(item, amounts, paint, money, levelOf(by, until, item.id), view.off),
+    into: form === '' ? null : enter(view, by, item.id),
+  }));
+  const up = leave(view);
+  // Adónde se vuelve: el nivel de arriba, con el nombre que lleva en el camino.
+  const back = up && { name: view.o > 1 ? 'Otros' : levelIn({ model, view: { ...view, ...up } }).place ?? 'todo', change: up };
+  const shape = { parts, view, marked: mark?.id ?? null, money };
+  const canEnter = parts.some((part) => part.into);
   const rows = (
     <>
       <Rows view={view} off={view.off} items={inClasses(view, by) ? listInClasses(model, view, list, money) : list} />
@@ -206,20 +248,22 @@ function Distribution(props: SectionProps) {
                 rows
               ) : visible.length === 0 ? (
                 NOTHING_LEFT
+              ) : form === 'donut' ? (
+                <Ring label="Anillo con el reparto del gasto" {...shape} back={back} />
               ) : (
-                <Chart
-                  label={form === 'map' ? 'Mosaico con el reparto del gasto' : 'Anillo con el reparto del gasto'}
-                  option={option}
-                  onClick={({ data }) => data?.id && openDetail([levelOf(view, by, data.id)])}
-                />
+                <Mosaic label="Mosaico con el reparto del gasto" {...shape} shaded={view.g !== '' && by === 'category'} />
               )
             }
             head={[BY_NAMES[by], ...classColumn(visible[0]?.klass && 'Clase'), 'Gasto', 'Parte']}
             rows={visible.map((item) => [
-              <Cell level={levelOf(view, by, item.id)}>{item.name}</Cell>, ...classColumn(item.klass), money.full(item.total), percent(shareOf(item.total, amounts) ?? 0),
+              <Cell level={levelOf(by, until, item.id)}>{item.name}</Cell>, ...classColumn(item.klass), money.full(item.total), percent(shareOf(item.total, amounts) ?? 0),
             ])}
           >
-            <p className="muted">Pulsa {form === '' ? 'un nombre' : 'una parte'} para ver su detalle.{form === '' && ' El cuadro de color lo quita.'}</p>
+            <p className="muted">
+              {form === '' && 'Pulsa un nombre para ver su detalle. El cuadro de color lo quita.'}
+              {form === 'map' && `Pulsa un cuadro para ver su detalle${canEnter ? ', o su flecha para entrar' : ''}.`}
+              {form === 'donut' && `Pulsa un color para ver su detalle${canEnter ? ', o un nombre para entrar' : ''}.`}
+            </p>
           </ChartOrTable>
           <div>
             {form !== '' && rows}
@@ -247,12 +291,26 @@ function Distribution(props: SectionProps) {
   );
 }
 
-function seriesRow(item: Breakdown['series'][number], amounts: number[], theme: Theme, money: Money, level: Level, off: string[]): RowItem {
+// Cuántas cosas hay dentro de cada parte: «14 categorías».
+function countInside(spending: Flow[], by: By, rest: number): Map<string, string> {
+  const words: Record<By, [string, string]> = {
+    class: ['clase', 'clases'], group: ['grupo', 'grupos'], category: ['categoría', 'categorías'], payee: ['beneficiario', 'beneficiarios'],
+  };
+  const counts = new Map([[OTHER, plural(rest, ...words[by])]]);
+  const inner = by === 'class' ? 'group' : by === 'group' ? 'category' : null;
+  if (!inner) return counts;
+  const inside = new Map<string, Set<string>>();
+  for (const flow of spending) inside.set(idOf(flow, by), (inside.get(idOf(flow, by)) ?? new Set()).add(idOf(flow, inner)));
+  for (const [id, set] of inside) if (id !== NONE) counts.set(id, plural(set.size, ...words[inner]));
+  return counts;
+}
+
+function seriesRow(item: Breakdown['series'][number], amounts: number[], paint: (slot: number | null) => string, money: Money, level: Level, off: string[]): RowItem {
   return {
     id: item.id,
     name: item.name,
     amount: item.total,
-    color: colorOf(theme, item.color),
+    color: paint(item.color),
     level,
     value: off.includes(item.id) ? money.short(item.total) : <WithShare amount={item.total} amounts={amounts} money={money} />,
   };
@@ -303,7 +361,7 @@ function Evolution(props: SectionProps) {
   const share = view.pct === 1;
 
   const byDay = slots[0]!.id.length === 10;
-  const { series: found, empty } = useSeries(props);
+  const { series: found, empty, until } = useSeries(props);
   const series = useMemo(() => arranged(model, view, by, found), [model, found, view.l, by]);
   const visible = useMemo(() => series.filter((item) => !view.off.includes(item.id)), [series, view.off]);
   const mark = useMark(props, by);
@@ -316,7 +374,7 @@ function Evolution(props: SectionProps) {
   }, [visible, slots, lines, share, money, model]);
   const inPath = useMemo(() => sumBySlot(spendingIn(inside, path), slots.map((slot) => slot.id)), [inside, path, slots]);
   const amounts = visible.map((item) => item.total);
-  const rows = series.map((item) => seriesRow(item, amounts, theme, money, levelOf(view, by, item.id), view.off));
+  const rows = series.map((item) => seriesRow(item, amounts, paintOf(theme, view), money, levelOf(by, until, item.id), view.off));
 
   // Lo que no ha terminado, o está cortado por las fechas elegidas, no entra en la media.
   const complete = inPath.filter((_, index) => !slots[index]!.cut && (byDay ? slots[index]!.to <= model.today : slots[index]!.to < model.today));
@@ -364,7 +422,7 @@ function Evolution(props: SectionProps) {
                   label={`${lines ? 'Líneas' : 'Barras apiladas'} con el gasto de cada ${byDay ? 'día' : 'mes'}`}
                   option={option}
                   compare={compare}
-                  onClick={({ index, series: id }) => openDetail([id === '' ? { kind: 'out', id: '' } : levelOf(view, by, id)], datesOf(slots[index]!))}
+                  onClick={({ index, series: id }) => openDetail([id === '' ? { kind: 'out', id: '' } : levelOf(by, until, id)], datesOf(slots[index]!))}
                 />
               )
             }
@@ -376,7 +434,7 @@ function Evolution(props: SectionProps) {
                 return [
                   slotShort(slot),
                   ...visible.map((item, position) =>
-                    values[position] === 0 ? text(0) : <Cell level={levelOf(view, by, item.id)} scope={datesOf(slot)}>{text(values[position]!)}</Cell>,
+                    values[position] === 0 ? text(0) : <Cell level={levelOf(by, until, item.id)} scope={datesOf(slot)}>{text(values[position]!)}</Cell>,
                   ),
                   money.full(sum(values)),
                 ];
