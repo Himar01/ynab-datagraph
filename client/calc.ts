@@ -304,12 +304,12 @@ const ranking = (model: Model, path: Path, by: By): string[] => largestFirst(amo
 
 // Lo que hay en un nivel, de mayor a menor en `seen`, que son los movimientos que se están viendo.
 // `apart` son los mayores de siempre que ahora tienen más entradas que gasto: dentro de «Otros» lo dejarían corto.
-export function orderOf(model: Model, seen: Flow[], path: Path, by: By): { ids: string[]; apart: string[] } {
+export function orderOf(model: Model, seen: Flow[], path: Path, by: By): { ids: string[]; apart: string[]; amounts: Map<string, number> } {
   const amounts = amountsBy(spendingIn(seen, path), by);
   const usual = ranking(model, path, by).slice(0, PALETTE_SIZE);
   const isApart = (id: string): boolean => amounts.get(id)! < 0 && usual.includes(id);
   const ids = largestFirst(amounts);
-  return { ids: ids.filter((id) => !isApart(id)), apart: ids.filter(isApart) };
+  return { ids: ids.filter((id) => !isApart(id)), apart: ids.filter(isApart), amounts };
 }
 
 // Color de los primeros de `ids`. Los siete mayores de siempre conservan el suyo, y los que queden libres pasan a los demás (INT-10).
@@ -323,8 +323,38 @@ export function paletteOf(model: Model, path: Path, by: By, ids: string[]): Map<
   return colors;
 }
 
+// El color de cada grupo en su propia vista, para que sus categorías lleven el mismo en el mosaico (GAS-8).
+export function groupColors(model: Model, seen: Flow[], path: Path): Map<string, number> {
+  const around: Path = { ...path, group: '', category: '' };
+  return paletteOf(model, around, 'group', orderOf(model, seen, around, 'group').ids);
+}
+
+// Cuánto se dibuja de una vez: `size` elementos como mucho y, con `least`, solo los que llegan a esa parte de lo que queda.
+export interface Fold {
+  size: number;
+  least: number;
+}
+
+// Principio y final del tramo `page` en unos importes de mayor a menor. Lo que sigue va a «Otros».
+export function rangeOf(amounts: number[], page: number, { size, least }: Fold): [from: number, to: number] {
+  let [from, to] = [0, 0];
+  for (let turn = 0; turn <= page; turn++) {
+    from = to;
+    to = Math.min(from + size, amounts.length);
+    const rest = amounts.slice(from);
+    const total = sum(rest.filter((amount) => amount > 0));
+    const enough = rest.filter((amount) => amount >= least * total).length;
+    // «Otros» con uno solo dentro no ahorra nada.
+    if (least > 0 && enough > 0 && rest.length - enough > 1) to = Math.min(to, from + enough);
+  }
+  return [from, to];
+}
+
 export interface Breakdown {
   series: Series[];
+  // Cuántos elementos hay hasta aquí, sin «Otros», y cuántos lleva «Otros» dentro.
+  until: number;
+  rest: number;
   // Elementos que existen pero no tienen movimientos en estos meses (INT-12).
   empty: number;
 }
@@ -332,13 +362,14 @@ export interface Breakdown {
 // `page` es el tramo que se dibuja: 0 al entrar, y uno más cada vez que se abre «Otros». Cada tramo tiene `size` elementos;
 // los que no caben en la paleta van en gris. Salen de mayor a menor, con «Otros» al final (CAL-10).
 export function breakdown(
-  model: Model, flows: Flow[], path: Path, by: By, slots: string[], page: number, size = PALETTE_SIZE,
+  model: Model, flows: Flow[], path: Path, by: By, slots: string[], page: number, size = PALETTE_SIZE, least = 0,
 ): Breakdown {
   const find = finder(slots);
   const seen = spendingIn(flows, path).filter((flow) => find(flow) !== undefined);
-  const { ids, apart } = orderOf(model, seen, path, by);
-  const main = ids.slice(page * size, (page + 1) * size);
-  const others = new Set(ids.slice((page + 1) * size));
+  const { ids, apart, amounts } = orderOf(model, seen, path, by);
+  const [from, until] = rangeOf(ids.map((id) => amounts.get(id)!), page, { size, least });
+  const main = ids.slice(from, until);
+  const others = new Set(ids.slice(until));
   const colors = paletteOf(model, path, by, main);
 
   const values = new Map<string, number[]>();
@@ -357,7 +388,7 @@ export function breakdown(
       : [{ id, name: id === OTHER ? 'Otros' : nameOf(model, by, id), color: colors.get(id) ?? null, values: row, total: sum(row) }];
   });
   series.sort((a, b) => Number(a.id === OTHER) - Number(b.id === OTHER) || b.total - a.total);
-  return { series, empty: page === 0 ? ranking(model, path, by).length - ids.length - apart.length : 0 };
+  return { series, until, rest: others.size, empty: page === 0 ? ranking(model, path, by).length - ids.length - apart.length : 0 };
 }
 
 export function nameOf(model: Model, by: By, id: string): string {
