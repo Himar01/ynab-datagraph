@@ -96,9 +96,8 @@ export function tileSlot(model: Model, view: View, seen: Flow[], path: Path, by:
   return (id) => colors.get(id === NONE ? NONE : groupOf(model, id)) ?? null;
 }
 
-// El color con el que se dibuja en esta vista. El anillo y el mosaico comparten los tonos apagados.
-export const paintOf = (theme: Theme, view: View) => (slot: number | null): string =>
-  isMosaic(view) || (view.s === 'gastos' && view.tab === '' && view.v === 'donut') ? tileColor(slot) : colorOf(theme, slot);
+// El color con el que se dibuja en esta vista.
+export const paintOf = (theme: Theme, view: View) => (slot: number | null): string => (isMosaic(view) ? tileColor(slot) : colorOf(theme, slot));
 
 // Lo que se dibuja en Distribución y en Evolución.
 export function chartSeries({ model, view, inside, period, slots }: SectionProps): Breakdown {

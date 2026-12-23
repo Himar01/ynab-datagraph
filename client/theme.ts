@@ -17,7 +17,7 @@ const LIGHT: Theme = {
   muted: '#5e6166',
   grid: '#e1e2e4',
   axis: '#c2c4c8',
-  series: ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2'],
+  series: ['#257de0', '#f47230', '#00b894', '#f4b400', '#ee7fac', '#008a17', '#6a4ce2'],
   other: '#a3a3a3',
 };
 
@@ -27,13 +27,16 @@ const DARK: Theme = {
   muted: '#a4a7ac',
   grid: '#303337',
   axis: '#4a4e54',
-  series: ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef'],
+  series: ['#338ced', '#e76624', '#00a888', '#f2be1c', '#e24d8b', '#0aac23', '#9887ef'],
   other: '#6f6f6f',
 };
 
-// Para el mosaico y el anillo: los mismos colores, más apagados, que admiten letra blanca encima (GAS-8, GAS-9). Contraste de 5 como poco.
-const TILES = ['#396fb6', '#b4512e', '#00715c', '#936619', '#ad4e78', '#2f7e35', '#6b5ed2'];
-export const tileColor = (slot: number | null): string => (slot === null ? '#6b6f74' : TILES[slot]!);
+// Para el mosaico: los mismos colores, todo lo claros y vivos que deja la letra blanca de encima, con 4,5 de contraste (GAS-8).
+// El amarillo no llega a ese contraste sin volverse dorado: la letra lleva detrás una sombra que la separa del fondo.
+const YELLOW = '#f4bc0c';
+const TILES = ['#2e76ce', '#d04a12', '#008571', YELLOW, '#c4467f', '#1d882a', '#7259f2'];
+export const needsShadow = (tile: string): boolean => tile === YELLOW;
+export const tileColor = (slot: number | null): string => (slot === null ? '#72767b' : TILES[slot]!);
 
 export const colorOf = (theme: Theme, slot: number | null): string => (slot === null ? theme.other : theme.series[slot]!);
 
