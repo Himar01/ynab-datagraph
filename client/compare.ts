@@ -17,6 +17,7 @@ export interface Reading {
 }
 
 export interface Comparable {
+  count: number;
   // Altura de la marca en cada posición. `null` si lo que se compara no está dibujado.
   heights: (number | null)[] | null;
   // Con barras se apagan las demás columnas; con líneas, lo que queda fuera del tramo.
@@ -70,6 +71,7 @@ interface Options {
 export function compareSlots(slots: Slot[], values: (number | null)[], measure: Measure, { today, what = '', grows = false, heights = values, columns = false }: Options): Comparable {
   const isOpen = (slot: Slot): boolean => grows && slot.id.length === 7 && !slot.cut && slot.from <= today && today <= slot.to;
   return {
+    count: slots.length,
     heights,
     columns,
     // Lo que no ha llegado no se compara.
@@ -92,9 +94,10 @@ export function comparePace({ current, average }: Pace, month: string, money: Mo
   // Los dos días cuentan: lo mismo que dice Gastos con esas fechas.
   const spentIn = (list: number[], first: number, last: number): number => list[last]! - (first === 0 ? 0 : list[first - 1]!);
   return {
+    count: current.length,
     heights: current,
     columns: false,
-    can: (index) => index >= 0 && index < current.length,
+    can: () => true,
     read: (a, b) => {
       const [first, last] = [Math.min(a, b), Math.max(a, b)];
       const spent = spentIn(current, first, last);
@@ -111,10 +114,13 @@ export function comparePace({ current, average }: Pace, month: string, money: Mo
 }
 
 // La posición elegible más cercana, o -1 si no hay ninguna.
-export function nearest({ can }: Comparable, count: number, position: number): number {
+export function nearest({ count, can }: Comparable, position: number): number {
   let best = -1;
   for (let index = 0; index < count; index++) {
     if (can(index) && (best === -1 || Math.abs(index - position) < Math.abs(best - position))) best = index;
   }
   return best;
 }
+
+// Hacen falta dos fechas distintas.
+export const isComparable = (comparable: Comparable): boolean => nearest(comparable, 0) !== nearest(comparable, comparable.count - 1);

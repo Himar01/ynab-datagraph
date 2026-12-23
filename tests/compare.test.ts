@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { IN_DAYS, IN_POINTS, comparePace, compareSlots, differenceOf, inMoney, nearest } from '../client/compare.ts';
+import { IN_DAYS, IN_POINTS, comparePace, compareSlots, differenceOf, inMoney, isComparable, nearest } from '../client/compare.ts';
 import { moneyFormat } from '../client/format.ts';
 import { monthSlots, slotsOf, wholeMonths } from '../client/period.ts';
 
@@ -72,11 +72,17 @@ test('INT-32: por días, y sin elegir los que no han llegado ni los que no tiene
   const slots = slotsOf(wholeMonths('2026-12'));
   const days = compareSlots(slots, slots.map((_, index) => index * 1000), inMoney(money, -1), { today: TODAY });
   assert.deepEqual(readings(days)(4, 14), ['bad', '▲ 10 € · 250 %', 'del 5 dic al 15 dic de 2026']);
-  assert.equal(nearest(days, slots.length, 28), 14);
-  assert.equal(nearest(days, slots.length, -3), 0);
+  assert.equal(nearest(days, 28), 14);
+  assert.equal(nearest(days, -3), 0);
   const holes = compareSlots(YEAR, [null, 1, null, null, 2, ...Array(7).fill(null)], IN_POINTS, { today: TODAY });
-  assert.deepEqual([0, 2, 3, 9].map((position) => nearest(holes, 12, position)), [1, 1, 4, 4]);
-  assert.equal(nearest(compareSlots(YEAR, Array(12).fill(null), IN_POINTS, { today: TODAY }), 12, 3), -1);
+  assert.deepEqual([0, 2, 3, 9].map((position) => nearest(holes, position)), [1, 1, 4, 4]);
+  assert.equal(nearest(compareSlots(YEAR, Array(12).fill(null), IN_POINTS, { today: TODAY }), 3), -1);
+});
+
+test('INT-32: con una sola fecha con datos no hay nada que comparar', () => {
+  const only = (...values: (number | null)[]) => isComparable(compareSlots(YEAR, [...values, ...Array(12 - values.length).fill(null)], IN_DAYS, { today: TODAY }));
+  assert.deepEqual([only(), only(null, 5), only(4, null, 5)], [false, false, true]);
+  assert.equal(isComparable(comparePace({ current: euros(100), average: euros(80, 120), averageMonths: 1 }, 'diciembre', money)), false);
 });
 
 test('P-1: en el Resumen, lo gastado entre dos días frente a lo habitual, igual en los dos sentidos', () => {
@@ -88,7 +94,7 @@ test('P-1: en el Resumen, lo gastado entre dos días frente a lo habitual, igual
   assert.deepEqual(read(2, 1), read(1, 2));
   // Desde el día 1 es todo lo acumulado.
   assert.deepEqual(read(0, 1), ['', '120 €', 'del 1 al 2 de diciembre', 'Lo habitual en esos días']);
-  assert.equal(nearest(comparable, 31, 20), 3);
+  assert.equal(nearest(comparable, 20), 3);
   assert.deepEqual(readings(comparePace({ ...pace, average: [] }, 'diciembre', money))(0, 1).at(-1), 'Sin meses anteriores con los que comparar');
 });
 

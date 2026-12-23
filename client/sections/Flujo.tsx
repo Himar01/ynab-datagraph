@@ -3,6 +3,8 @@ import { useMemo, useState } from 'react';
 import { NONE, ROOT, breakdown, byClassAmount, classNameOf, moneyPath, monthFlow, rowsBy, savingsRate, spendingIn, sum, toggle } from '../calc.ts';
 import type { Flow, TableRow } from '../calc.ts';
 import { Chart } from '../Chart.tsx';
+import { IN_POINTS, compareSlots } from '../compare.ts';
+import { CompareHint } from '../CompareLayer.tsx';
 import { inPeriodText, percent, slotShort } from '../format.ts';
 import { incomeOption, pathChart, rateOption } from '../options.ts';
 import type { Level } from '../detail.ts';
@@ -14,7 +16,7 @@ import { Arrow } from '../pieces.tsx';
 import { colorOf, useMedium, useNarrow, useTheme } from '../theme.ts';
 import { isOpen, openDetail } from '../useView.ts';
 import { Aside, Cell, datesOf } from './Gastos.tsx';
-import { IncomeKey, flowLevel, flowMark } from './Resumen.tsx';
+import { IncomeKey, compareNet, flowLevel, flowMark } from './Resumen.tsx';
 
 const idsOf = (slots: Slot[]): string[] => slots.map((slot) => slot.id);
 
@@ -36,6 +38,12 @@ export function Flujo(props: SectionProps) {
   const savedMark = useMemo(() => markOf(view, months, ({ kind }) => (kind === 'net' ? '' : null)), [view.det, view.dr, months]);
   const pairs = useMemo(() => incomeOption(slots, flow, mark, theme, money), [slots, flow, mark, theme, money]);
   const saved = useMemo(() => rateOption(months, monthly, overall, savedMark, theme, money), [months, monthly, overall, savedMark, theme, money]);
+  const comparePairs = useMemo(() => compareNet(slots, flow, model.today, money), [slots, flow, model, money]);
+  // Como en el dibujo, que se corta en -100 %.
+  const compareSaved = useMemo(
+    () => compareSlots(months, monthly, IN_POINTS, { today: model.today, grows: true, heights: monthly.map((rate) => rate && Math.max(-1, rate)) }),
+    [months, monthly, model],
+  );
 
   return (
     <>
@@ -64,6 +72,7 @@ export function Flujo(props: SectionProps) {
               <Chart
                 label={`Ingresos y gastos de cada ${byDay ? 'día' : 'mes'}`}
                 option={pairs}
+                compare={comparePairs}
                 onClick={({ index, series }) => openDetail([flowLevel(series)], datesOf(slots[index]!))}
               />
             }
@@ -71,6 +80,7 @@ export function Flujo(props: SectionProps) {
             rows={slots.map((slot, index) => [slotShort(slot), money.full(flow.income[index]!), money.full(flow.spending[index]!), money.full(flow.net[index]!)]).reverse()}
           >
             <IncomeKey />
+            <p className="muted"><CompareHint compare={comparePairs} byDay={byDay} /></p>
           </ChartOrTable>
         </Card>
         <Card title="¿Cuánto consigo ahorrar?">
@@ -86,6 +96,7 @@ export function Flujo(props: SectionProps) {
                 <Chart
                   label="Parte de los ingresos que no se gasta cada mes"
                   option={saved}
+                  compare={compareSaved}
                   onClick={({ index }) => openDetail([{ kind: 'net', id: '' }], datesOf(months[index]!))}
                 />
               }

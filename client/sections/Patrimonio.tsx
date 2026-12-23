@@ -4,6 +4,8 @@ import type { Settings } from '../../server/settings.ts';
 import type { OverviewResponse } from '../api.ts';
 import { netWorth, totals } from '../calc.ts';
 import { Chart } from '../Chart.tsx';
+import { IN_DAYS, compareSlots, inMoney } from '../compare.ts';
+import { CompareHint } from '../CompareLayer.tsx';
 import { longDate, longMonth, plural, slotShort } from '../format.ts';
 import type { Money } from '../format.ts';
 import { ageOption, netWorthOption } from '../options.ts';
@@ -59,6 +61,7 @@ function Cuentas(props: Props) {
   const split = view.v === 'split';
   const mark = useMemo(() => markOf(view, slots, ({ kind }) => (kind === 'worth' ? '' : null)), [view.det, view.dr, slots]);
   const option = useMemo(() => netWorthOption(slots, visible, total, split, mark, theme, money), [slots, visible, total, split, mark, theme, money]);
+  const compare = useMemo(() => compareSlots(slots, total, inMoney(money, 1), { today: model.today, columns: split }), [slots, total, split, model, money]);
 
   const last = (account: { values: number[] }): number => account.values.at(-1)!;
   const change = total.at(-1)! - total[0]!;
@@ -100,6 +103,7 @@ function Cuentas(props: Props) {
             <Chart
               label={`Patrimonio al final de cada ${byDay ? 'día' : 'mes'}`}
               option={option}
+              compare={compare}
               onClick={({ index }) => openDetail([{ kind: 'worth', id: '' }], datesOf(slots[index]!))}
             />
           }
@@ -108,7 +112,7 @@ function Cuentas(props: Props) {
             .map((slot, index) => [slotShort(slot), ...inTable.map((account) => money.full(account.values[index]!)), <Cell level={{ kind: 'worth', id: '' }} scope={datesOf(slot)}>{money.full(total[index]!)}</Cell>])
             .reverse()}
         >
-          <p className="muted">Pulsa un {byDay ? 'día' : 'mes'} para ver qué había en cada cuenta.</p>
+          <p className="muted">Pulsa un {byDay ? 'día' : 'mes'} para ver qué había en cada cuenta. <CompareHint compare={compare} byDay={byDay} /></p>
         </ChartOrTable>
         <div>
           <h2>¿Dónde está mi dinero?</h2>
@@ -152,6 +156,7 @@ function AgeOfMoney(props: SectionProps) {
   const slots = useMemo(() => monthSlots(period).map((slot) => ({ ...slot, cut: false })), [period]);
   const ages = useMemo(() => slots.map((slot) => model.ageOfMoney[slot.id] ?? null), [model, slots]);
   const option = useMemo(() => ageOption(slots, ages, theme, money), [slots, ages, theme, money]);
+  const compare = useMemo(() => compareSlots(slots, ages, IN_DAYS, { today: model.today }), [slots, ages, model]);
   const last = ages.findLast((age) => age !== null);
   if (last === undefined) return null;
   const note = (
@@ -169,7 +174,7 @@ function AgeOfMoney(props: SectionProps) {
         <ChartOrTable
           id="edad"
           view={view}
-          chart={<Chart label="Edad del dinero de cada mes, en días" option={option} />}
+          chart={<Chart label="Edad del dinero de cada mes, en días" option={option} compare={compare} />}
           head={['Mes', 'Días']}
           rows={slots.map((slot, index) => [slotShort(slot), ages[index] === null ? 'Sin dato' : String(ages[index])]).reverse()}
         >

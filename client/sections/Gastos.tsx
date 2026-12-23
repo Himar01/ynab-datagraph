@@ -2,10 +2,12 @@ import { useMemo } from 'react';
 
 import {
   OTHER, PALETTE_SIZE, asideGroups, breakdown, classesOf, comparePeriods, dailySpending, lastComparableDay, nameOf, planOf, shareOf,
-  spendingIn, sum, sumBySlot, usedShare, withClass,
+  spendingIn, sum, sumBySlot, totals, usedShare, withClass,
 } from '../calc.ts';
 import type { Breakdown, By, Difference, Model, Path, PlanRow, Series } from '../calc.ts';
 import { Chart } from '../Chart.tsx';
+import { compareSlots, inMoney } from '../compare.ts';
+import { CompareHint } from '../CompareLayer.tsx';
 import { othersId } from '../detail.ts';
 import type { Level } from '../detail.ts';
 import { inPeriodText, longDate, longMonth, ofPeriod, percent, periodText, plural, shortDate, slotShort } from '../format.ts';
@@ -306,6 +308,12 @@ function Evolution(props: SectionProps) {
   const visible = useMemo(() => series.filter((item) => !view.off.includes(item.id)), [series, view.off]);
   const mark = useMark(props, by);
   const option = useMemo(() => spendingOption(slots, visible, { lines, share }, mark, theme, money), [slots, visible, lines, share, mark, theme, money]);
+  // Se compara el total de lo que se ve. En líneas o en porcentaje no está dibujado, y se dice.
+  const compare = useMemo(() => {
+    const total = totals(visible, slots.length);
+    const drawn = !lines && !share;
+    return compareSlots(slots, total, inMoney(money, -1), { today: model.today, what: drawn ? '' : 'Total', grows: true, heights: drawn ? total : null, columns: !lines });
+  }, [visible, slots, lines, share, money, model]);
   const inPath = useMemo(() => sumBySlot(spendingIn(inside, path), slots.map((slot) => slot.id)), [inside, path, slots]);
   const amounts = visible.map((item) => item.total);
   const rows = series.map((item) => seriesRow(item, amounts, theme, money, levelOf(view, by, item.id), view.off));
@@ -355,6 +363,7 @@ function Evolution(props: SectionProps) {
                 <Chart
                   label={`${lines ? 'Líneas' : 'Barras apiladas'} con el gasto de cada ${byDay ? 'día' : 'mes'}`}
                   option={option}
+                  compare={compare}
                   onClick={({ index, series: id }) => openDetail([id === '' ? { kind: 'out', id: '' } : levelOf(view, by, id)], datesOf(slots[index]!))}
                 />
               )
@@ -374,7 +383,7 @@ function Evolution(props: SectionProps) {
               })
               .reverse()}
           >
-            <p className="muted">Pulsa un color para ver su detalle, o la columna para verla entera.</p>
+            <p className="muted">Pulsa un color para ver su detalle, o la columna para verla entera. <CompareHint compare={compare} byDay={byDay} /></p>
           </ChartOrTable>
           <div>
             <Rows view={view} off={view.off} items={inClasses(view, by) ? listInClasses(model, view, rows, money) : rows} />

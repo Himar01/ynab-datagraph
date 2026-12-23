@@ -2,14 +2,17 @@ import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { NONE, ROOT, biggestChanges, breakdown, monthFlow, monthSummary, netWorth, planOf, sum, totals } from '../calc.ts';
+import type { MonthFlow } from '../calc.ts';
 import { Chart } from '../Chart.tsx';
+import { comparePace, compareSlots, inMoney } from '../compare.ts';
 import type { Level, LevelKind } from '../detail.ts';
 import { longMonth, monthName, percent, plural, shortDate, slotShort } from '../format.ts';
+import type { Money } from '../format.ts';
 import { incomeOption, paceOption } from '../options.ts';
 import { Card, Change, ChartOrTable, Rows, WithShare, classRows, markOf, openLevel } from '../parts.tsx';
 import type { SectionProps } from '../parts.tsx';
 import { addMonths, isWhole, lastDay, monthOf, monthSlots, monthsIn, wholeMonths } from '../period.ts';
-import type { Period } from '../period.ts';
+import type { Period, Slot } from '../period.ts';
 import { LOCAL } from '../state.ts';
 import type { View } from '../state.ts';
 import { colorOf, useTheme } from '../theme.ts';
@@ -35,6 +38,7 @@ export function Resumen(props: SectionProps) {
     return day > 0 ? { id: '', slots: [day - 1] } : null;
   }, [view.det, view.dr, month]);
   const option = useMemo(() => paceOption(pace, label, mark, theme, money), [pace, label, mark, theme, money]);
+  const compare = useMemo(() => comparePace(pace, name, money), [pace, name, money]);
   const difference = typicalSpending === null ? null : spending - typicalSpending;
   const similar = difference !== null && Math.abs(difference) <= Math.abs(typicalSpending!) * 0.02;
 
@@ -74,6 +78,7 @@ export function Resumen(props: SectionProps) {
             <Chart
               label="Gasto acumulado día a día, comparado con lo habitual"
               option={option}
+              compare={compare}
               onClick={({ index }) => index < day && openDetail([{ kind: 'out', id: '' }], { from: scope.from, to: `${month}-${String(index + 1).padStart(2, '0')}` })}
             />
           }
@@ -244,12 +249,13 @@ function LastMonths({ model, view, money, month, flows }: SectionProps) {
   const flow = useMemo(() => monthFlow(flows, slots.map((slot) => slot.id)), [flows, slots]);
   const mark = useMemo(() => markOf(view, slots, flowMark), [view.det, view.dr, slots]);
   const option = useMemo(() => incomeOption(slots, flow, mark, theme, money), [slots, flow, mark, theme, money]);
+  const compare = useMemo(() => compareNet(slots, flow, model.today, money), [slots, flow, model, money]);
   return (
     <Card title="¿Gasto menos de lo que gano?">
       <ChartOrTable
         id="meses"
         view={view}
-        chart={<Chart label="Ingresos y gastos de los últimos meses" option={option} onClick={({ index, series }) => openDetail([flowLevel(series)], datesOf(slots[index]!))} />}
+        chart={<Chart label="Ingresos y gastos de los últimos meses" option={option} compare={compare} onClick={({ index, series }) => openDetail([flowLevel(series)], datesOf(slots[index]!))} />}
         head={['Mes', 'Ingresos', 'Gastos', 'Resultado']}
         rows={slots.map((slot, index) => [slotShort(slot), money.full(flow.income[index]!), money.full(flow.spending[index]!), money.full(flow.net[index]!)]).reverse()}
       >
@@ -262,6 +268,10 @@ function LastMonths({ model, view, money, month, flows }: SectionProps) {
 // Lo que se abre al pulsar una barra de ingresos o de gastos, o la columna entera, y al revés.
 export const flowLevel = (series: string): Level => ({ kind: series === 'in' || series === 'out' ? series : 'net', id: '' });
 export const flowMark = ({ kind }: Level): string | null => (kind === 'net' ? '' : kind === 'in' || kind === 'out' ? kind : null);
+
+// Al arrastrar se compara el resultado, que es la línea del gráfico.
+export const compareNet = (slots: Slot[], flow: MonthFlow, today: string, money: Money) =>
+  compareSlots(slots, flow.net, inMoney(money, 1), { today, what: 'Lo que te queda', grows: true, columns: true });
 
 export const IncomeKey = () => {
   const theme = useTheme();
