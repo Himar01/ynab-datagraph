@@ -4,11 +4,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { NONE, OTHER, ROOT, breakdown, groupColors, rangeOf, sum } from '../client/calc.ts';
-import { enter, leave, stepInto } from '../client/levels.ts';
+import { enter, leave, outermost, stepInto } from '../client/levels.ts';
 import {
-  COUNT_SIZE, ICON_SCALE, LINE, aroundArc, arcPath, arcsOf, fitTile, insideArc, shareSize, splitIcon, squares, stackTags, wrap,
+  COUNT_SIZE, ICON_SCALE, LINE, aroundArc, arcPath, arcsOf, fitTile, insideArc, placeSets, shareSize, splitIcon, squares, stackTags, wrap,
 } from '../client/shapes.ts';
-import type { TileContent } from '../client/shapes.ts';
+import type { Box, SetContent, TileContent } from '../client/shapes.ts';
 import { START, readView } from '../client/state.ts';
 import type { View } from '../client/state.ts';
 import { MONTH, category, move, withPlan } from './helpers-plan.ts';
@@ -101,6 +101,60 @@ test('GAS-8: el texto de un cuadro cabe siempre dentro y deja libre la flecha', 
   assert.deepEqual([small.icon, small.lines, small.amount], ['🛒', [], '']);
 });
 
+const LOOKS = [{ apart: 8, pad: 6, head: 28, gap: 4 }, { apart: 6, pad: 4, head: 32, gap: 3 }];
+const inside = (inner: Box, outer: Box): boolean =>
+  inner.x >= outer.x - 0.01 && inner.y >= outer.y - 0.01 && inner.x + inner.width <= outer.x + outer.width + 0.01 && inner.y + inner.height <= outer.y + outer.height + 0.01;
+const overlap = (a: Box, b: Box): boolean =>
+  a.x + a.width > b.x + 0.01 && b.x + b.width > a.x + 0.01 && a.y + a.height > b.y + 0.01 && b.y + b.height > a.y + 0.01;
+
+test('GAS-10: un euro ocupa lo mismo en todos los conjuntos, y nada se sale ni se pisa', () => {
+  const set = (name: string, amounts: number[]): SetContent => ({ name, amounts, amount: amounts.length > 1 ? `${sum(amounts)} € · 10 %` : '' });
+  const plans = [
+    [set('Pagos Mensuales', [3720, 1500, 984, 504, 420, 216]), set('Caprichos ocasionales', [840, 660, 576, 480, 456, 360, 300]), set('Gastos recurrentes', [480, 420, 360]), set('Personal', [1080, 540]), set('', [430, 350])],
+    [set('Clase C', [7000, 4000, 300]), set('', [900])],
+    [set('Uno solo', [10])],
+    [set('Enorme', [50000]), set('Diminuto', [1, 1]), set('', [3])],
+  ];
+  for (const sets of plans) {
+    for (const look of LOOKS) {
+      for (const [width, height] of [[343, 544], [640, 336], [700, 420], [1500, 900]] as const) {
+        const placed = placeSets(sets, width, height, look, measure);
+        const all = { x: 0, y: 0, width, height };
+        const dense = placed.map(({ body }, index) => (body.width * body.height) / sum(sets[index]!.amounts));
+        // Uno de la diezmilésima parte solo tiene que verse.
+        if (sets !== plans[3]) assert.ok(Math.max(...dense) / Math.min(...dense) < 1.03, `${sets[0]!.name} en ${width}: ${dense}`);
+        placed.forEach(({ frame, body, title, tiles }, index) => {
+          const { name, amounts } = sets[index]!;
+          assert.ok(inside(frame, all) && inside(body, frame), `${name} se sale en ${width}`);
+          assert.ok(placed.slice(index + 1).every((other) => !overlap(frame, other.frame)), `${name} pisa a otro en ${width}`);
+          assert.equal(tiles.length, amounts.length);
+          if (sets !== plans[3]) assert.ok(tiles.every((tile) => inside(tile, body)), `${name} no cabe en su recuadro`);
+          assert.ok(tiles.every((tile, at) => tiles.slice(at + 1).every((other) => !overlap(tile, other))));
+          if (name === '') assert.equal(title, null);
+          if (!title) return;
+          assert.equal(title.lines.join(' '), name);
+          const widest = Math.max(...title.lines.map((line) => measure(line, title.size))) + (title.amount ? 10 + measure(title.amount, 12.5) : 0);
+          assert.ok(widest <= frame.width - 2 * (look.pad + 4), `el título ${name} no cabe`);
+          assert.ok(body.y >= frame.y + title.height - 0.01);
+        });
+      }
+    }
+  }
+});
+
+test('GAS-10: un título largo va en dos líneas, y donde no cabe no se pone', () => {
+  const titleIn = (width: number, height: number) =>
+    placeSets([{ name: 'Gastos esporádicos', amount: '2.378 € · 13 %', amounts: [5, 4] }], width, height, LOOKS[0]!, measure)[0]!.title;
+  assert.deepEqual([titleIn(400, 200)!.lines, titleIn(400, 200)!.amount], [['Gastos esporádicos'], '2.378 € · 13 %']);
+  assert.deepEqual([titleIn(190, 200)!.lines, titleIn(190, 200)!.amount], [['Gastos esporádicos'], '']);
+  assert.deepEqual(titleIn(140, 200)!.lines, ['Gastos', 'esporádicos']);
+  assert.ok(titleIn(140, 200)!.height > titleIn(400, 200)!.height);
+  // Antes sin la flecha que sin título.
+  assert.deepEqual([titleIn(110, 200)!.lines, titleIn(110, 200)!.arrow], [['Gastos', 'esporádicos'], false]);
+  assert.equal(titleIn(80, 200), null);
+  assert.equal(titleIn(400, 50), null);
+});
+
 test('GAS-8: lo que no llega al 1 % va a «Otros», salvo que sea uno solo', () => {
   const fold = { size: 20, least: 0.01 };
   assert.deepEqual(rangeOf([600, 300, 90, 5, 3, 2], 0, fold), [0, 3]);
@@ -153,6 +207,25 @@ test('INT-36 e INT-37: se entra de clase a grupo y se vuelve por el mismo camino
   const others = step(byCategory, enter(byCategory, 'category', OTHER));
   assert.deepEqual([others.o, others.by], [1, 'category']);
   assert.deepEqual(step(others, leave(others)), byCategory);
+});
+
+test('GAS-10: desde un conjunto se vuelve a donde se estaba', () => {
+  const step = (view: View, change: Partial<View> | null): View => ({ ...view, ...change });
+  const start: View = { ...START, s: 'gastos', v: 'map' };
+  // De Categorías a un grupo.
+  const categories: View = { ...start, by: 'category' };
+  assert.deepEqual(step(step(categories, enter(categories, 'group', 'g1')), leave(step(categories, enter(categories, 'group', 'g1')))), categories);
+  // De Grupos a una clase, de ella a un grupo, y todo el camino de vuelta.
+  const inClass = step(start, enter(start, 'class', 'C'));
+  const inGroup = step(inClass, enter(inClass, 'group', 'g1'));
+  assert.deepEqual([inGroup.l, inGroup.g], ['C', 'g1']);
+  assert.deepEqual(step(inGroup, leave(inGroup)), inClass);
+  assert.deepEqual(step(inClass, leave(inClass)), start);
+  // El camino de arriba lleva al mismo sitio de una vez.
+  assert.equal(outermost(inGroup), '');
+  assert.equal(outermost(step(categories, enter(categories, 'group', 'g1'))), 'category');
+  assert.equal(outermost(readView('#s=gastos&l=C&g=g1')), 'class');
+  assert.equal(outermost(readView('#s=gastos&g=g1')), '');
 });
 
 test('INT-36: la animación sabe por qué parte se ha pasado', () => {

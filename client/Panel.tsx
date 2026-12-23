@@ -5,19 +5,21 @@ import type { PointerEvent as ReactPointerEvent, ReactNode, RefObject } from 're
 
 import { getRegister } from './api.ts';
 import {
-  OTHER, ROOT, classNameOf, inPeriod, nameOf, netWorth, paletteOf, progressOf, shareOf, spendingIn, sum, sumBySlot, toggle, totals,
+  ROOT, classNameOf, groupColors, inPeriod, nameOf, netWorth, paletteOf, progressOf, shareOf, spendingIn, sum, sumBySlot, toggle, totals,
 } from './calc.ts';
 import type { By, Flow, Line, Model, Path } from './calc.ts';
 import { flowsOf, groupOf, innerKind, meanOf, pathTo, piecesOf, readLevels, readOthers, usualOf, yearOf } from './detail.ts';
 import type { Level, LevelKind, Usual } from './detail.ts';
 import { inPeriodText, longDate, longMonth, percent, periodText, shortMonth } from './format.ts';
 import type { Money } from './format.ts';
+import { enter, outside } from './levels.ts';
 import { BY_NAMES, Change, Lines, Rows, WithShare, classRows, isSame } from './parts.tsx';
 import type { SectionProps } from './parts.tsx';
 import { addDays, daysIn, lastDay, monthOf, readPeriod, samePeriod, wholeMonths } from './period.ts';
 import type { Period } from './period.ts';
 import { Arrow } from './pieces.tsx';
 import { chartSeries, drawnRange, levelIn, paintOf, tileSlot } from './sections/Gastos.tsx';
+import { itemIdOf } from './sets.ts';
 import { LOCAL, samePeriodAs, withPeriod } from './state.ts';
 import type { View } from './state.ts';
 import { useNarrow, useTheme } from './theme.ts';
@@ -167,7 +169,9 @@ function Detail(props: PanelProps) {
   const scope = chosen ?? (kind === 'plan' ? wholeMonths(month) : period);
   const base = useMemo(() => (view.s === 'gastos' ? { klass: view.l, group: view.g, category: view.c, payee: '' } : ROOT), [view.s, view.l, view.g, view.c]);
   const color = useMemo(() => colorFor(theme, model, view, base, levels, seen), [theme, model, view, base, levels, seen]);
-  const klass = kind === 'group' && classNameOf(model, levels.at(-1)!.id);
+  const { id } = levels.at(-1)!;
+  // De qué clase es un grupo, o de qué grupo son unos «Otros».
+  const around = kind === 'group' ? classNameOf(model, id) : kind === 'other' && readOthers(id).group !== '' ? nameOf(model, 'group', readOthers(id).group) : '';
   const inner = { ...props, levels, scope, base, color, seen };
   const Body = kind === 'plan' ? PlanDetail : kind === 'worth' ? WorthDetail : kind === 'account' ? AccountDetail : FlowDetail;
   return (
@@ -191,7 +195,7 @@ function Detail(props: PanelProps) {
           <i style={{ background: color }} />
           <span>
             {nameFor(model, levels, scope)}
-            {klass && <small>{klass}</small>}
+            {around && <small>{around}</small>}
           </span>
         </p>
         <Body {...inner} />
@@ -224,7 +228,7 @@ function colorFor(theme: Theme, model: Model, view: View, base: Path, levels: Le
     const slotOf = tileSlot(model, view, seen, base, kind);
     return paintOf(theme, view)(slotOf ? slotOf(id) : paletteOf(model, base, kind, ids.slice(from)).get(id) ?? null);
   }
-  if (kind === 'other') return paintOf(theme, view)(null);
+  if (kind === 'other') return paintOf(theme, view)(groupColors(model, seen, base).get(readOthers(id).group) ?? null);
   if (kind === 'net') return theme.text;
   if (kind === 'in' || kind === 'payer') return theme.series[2]!;
   return kind === 'out' && view.s !== 'gastos' ? theme.series[1]! : theme.series[0]!;
@@ -550,7 +554,7 @@ function Foot(props: DetailProps & { chosen: Period | null }) {
   const { kind, id } = levels.at(-1)!;
   const larger = enlarge(props, chosen);
   const shown = levels.length > 1 ? null : inChart(props);
-  const own = kind === 'other' ? OTHER : id;
+  const own = itemIdOf(levels[0]!);
   const others = shown?.filter((item) => item !== own) ?? [];
   const buttons = [
     larger && <button key="large" type="button" onClick={() => go({ ...larger, det: '', dr: '' })}>Ver en grande</button>,
@@ -568,10 +572,12 @@ function Foot(props: DetailProps & { chosen: Period | null }) {
 // Lo que se puede quitar del gráfico que está a la vista, si lo pulsado es de ahí.
 function inChart(props: DetailProps): string[] | null {
   const { model, view, levels } = props;
-  const { kind } = levels[0]!;
+  const { kind, id } = levels[0]!;
   if (view.s === 'patrimonio' && view.tab === '' && kind === 'account') return model.accounts.map((account) => account.id);
-  if (view.s !== 'gastos' || (view.tab !== '' && view.tab !== 'evo') || (kind !== 'other' && kind !== levelIn(props).by)) return null;
-  return chartSeries(props).series.map((item) => item.id);
+  if (view.s !== 'gastos' || (view.tab !== '' && view.tab !== 'evo')) return null;
+  const ids = chartSeries(props).series.map((item) => item.id);
+  // En el mosaico por categorías, un grupo pequeño es un solo cuadro (GAS-10).
+  return kind === 'other' || kind === levelIn(props).by || (kind === 'group' && ids.includes(id)) ? ids : null;
 }
 
 // Qué cambia en la página para enseñar en grande lo del panel (INT-20). `null` si ya está o no tiene gráfico propio.
@@ -579,12 +585,16 @@ function enlarge({ model, view, base, levels }: DetailProps, chosen: Period | nu
   const { kind, id } = levels.at(-1)!;
   const inSpending = view.s === 'gastos';
   const dates = chosen ? withPeriod(chosen, model.span) : samePeriodAs(view);
-  if (kind === 'other') return inSpending && levels.length === 1 ? { o: view.o + 1, off: [] } : null;
+  if (kind === 'other') {
+    const { group } = readOthers(id);
+    if (!inSpending || levels.length > 1) return null;
+    return group === '' ? { o: view.o + 1, off: [] } : enter(view, 'group', group);
+  }
   if (kind === 'class' || kind === 'group' || kind === 'category' || (kind === 'plan' && model.categories.some((category) => category.id === id))) {
     const { klass = '', group, category } = pathTo(model, base, levels);
     const place = { l: klass, g: group, c: category };
     if (!inSpending) return { ...LOCAL, ...(view.s === 'patrimonio' ? {} : dates), s: 'gastos', ...place };
-    return { ...place, tab: view.tab === 'cal' || view.tab === 'plan' ? '' : view.tab, by: '', o: 0, off: [] };
+    return { ...place, tab: view.tab === 'cal' || view.tab === 'plan' ? '' : view.tab, by: outside(view), o: 0, off: [] };
   }
   if (kind === 'out') return inSpending ? null : { ...LOCAL, ...dates, s: 'gastos' };
   if (kind === 'in' || kind === 'net') return view.s === 'flujo' ? null : { ...LOCAL, s: 'flujo' };

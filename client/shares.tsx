@@ -13,8 +13,8 @@ import { hasMouse } from './theme.ts';
 export interface Part {
   id: string;
   name: string;
-  // La clase, si es un grupo.
-  klass?: string;
+  // De qué clase es, o de qué grupo: «Clase» y su nombre.
+  within: [string, string] | null;
   color: string;
   amount: number;
   // Lo que sale al pulsarla en el panel.

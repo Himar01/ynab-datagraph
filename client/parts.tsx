@@ -12,6 +12,7 @@ import { readLevels } from './detail.ts';
 import type { Level } from './detail.ts';
 import { percent, plural, shortDate } from './format.ts';
 import type { Money } from './format.ts';
+import { outermost, outside } from './levels.ts';
 import type { Mark } from './options.ts';
 import { readPeriod } from './period.ts';
 import type { Period, Slot } from './period.ts';
@@ -294,12 +295,32 @@ export function Rows({ items, view, off, diverging = false, inside = [] }: {
   );
 }
 
-// Filas de grupos, repartidas por clase: cada una con su nombre y su total, de mayor a menor (AJU-2).
-// Si las filas son solo una parte, `all` es lo que cuenta en el total. Sin `format` no se enseña.
-export function classRows(model: Model, items: RowItem[], format: ((amount: number) => ReactNode) | null, { off = [], all = items }: { off?: string[]; all?: { id: string; amount: number }[] } = {}): RowItem[] {
+// El nombre de un conjunto de filas y su total. Con `into`, el nombre entra en él (GAS-10).
+export const SetHeading = ({ name, total, into }: { name: string; total: ReactNode; into?: Partial<View> | null }) => (
+  <>
+    {into ? (
+      <button type="button" className="into" aria-label={`Entrar en ${name}`} onClick={() => go(into)}>
+        <span>{name}</span> <Arrow />
+      </button>
+    ) : (
+      <span>{name}</span>
+    )}{' '}
+    {total !== null && <span className="total">{total}</span>}
+  </>
+);
+
+interface ClassRowOptions {
+  off?: string[];
+  // Lo que cuenta en el total, si las filas son solo una parte.
+  all?: { id: string; amount: number }[];
+  into?: (classId: string) => Partial<View> | null;
+}
+
+// Filas de grupos, repartidas por clase: cada una con su nombre y su total, de mayor a menor (AJU-2). Sin `format` no se enseña.
+export function classRows(model: Model, items: RowItem[], format: ((amount: number) => ReactNode) | null, { off = [], all = items, into }: ClassRowOptions = {}): RowItem[] {
   return byClassAmount<{ id: string; amount: number }>(model, items, (item) => item.amount, all).flatMap((part) => {
     const total = sum(all.filter((item) => classIdOf(model, item.id) === part.id && !off.includes(item.id)).map((item) => item.amount));
-    const heading = <><span>{part.name}</span> {format && <span className="total">{format(total)}</span>}</>;
+    const heading = <SetHeading name={part.name} total={format && format(total)} into={into?.(part.id)} />;
     return (part.items as RowItem[]).map((item, index) => (index === 0 && part.name !== '' ? { ...item, heading } : item));
   });
 }
@@ -469,10 +490,9 @@ export function Trail({ view, model }: { view: View; model: Model }) {
   // Se ve la clase del grupo aunque no se haya entrado por ella.
   const klass = view.l || (view.g !== '' && !model.settings.aside.includes(view.g) && classesOf(model).length > 0 ? classIdOf(model, view.g) : '');
   const steps = [
-    // Quien ha entrado por una clase vuelve a las clases (INT-37).
-    { name: 'Todos los gastos', href: linkTo(view, { ...back, l: '', g: '', c: '', by: view.l !== '' ? 'class' : '' }) },
-    ...(klass !== '' ? [{ name: className(model, klass), href: linkTo(view, { ...back, l: klass, g: '', c: '' }) }] : []),
-    ...(view.g !== '' ? [{ name: nameOf(model, 'group', view.g), href: linkTo(view, { ...back, c: '' }) }] : []),
+    { name: 'Todos los gastos', href: linkTo(view, { ...back, l: '', g: '', c: '', by: outermost(view) }) },
+    ...(klass !== '' ? [{ name: className(model, klass), href: linkTo(view, { ...back, l: klass, g: '', c: '', by: view.l !== '' && view.g !== '' ? outside(view) : '' }) }] : []),
+    ...(view.g !== '' ? [{ name: nameOf(model, 'group', view.g), href: linkTo(view, { ...back, c: '', by: outside(view) }) }] : []),
     ...(view.c !== '' && view.c !== view.g ? [{ name: nameOf(model, 'category', view.c), href: linkTo(view, back) }] : []),
     ...(view.p !== '' ? [{ name: nameOf(model, 'payee', view.p), href: '' }] : []),
     ...(view.o > 0 && view.s === 'gastos' ? [{ name: 'Otros', href: '' }] : []),

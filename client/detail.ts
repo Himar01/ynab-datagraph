@@ -29,12 +29,12 @@ export function readLevels(text: string): Level[] {
 
 // ---------- «Otros» ----------
 
-// Son los que quedan tras los `skip` primeros: «category.7».
-export const othersId = (by: By, skip: number): string => `${by}.${skip}`;
+// Son los que quedan tras los `skip` primeros: «category.7». En el mosaico, cada grupo tiene los suyos: «category.7.g1» (GAS-10).
+export const othersId = (by: By, skip: number, group = ''): string => `${by}.${skip}${group && `.${group}`}`;
 
-export function readOthers(id: string): { by: By; skip: number } {
-  const [by, skip] = id.split('.');
-  return { by: (['class', 'group', 'category', 'payee'] as const).find((item) => item === by) ?? 'group', skip: Number(skip) || 0 };
+export function readOthers(id: string): { by: By; skip: number; group: string } {
+  const [by, skip, ...group] = id.split('.');
+  return { by: (['class', 'group', 'category', 'payee'] as const).find((item) => item === by) ?? 'group', skip: Number(skip) || 0, group: group.join('.') };
 }
 
 // ---------- Movimientos de un nivel ----------
@@ -59,8 +59,10 @@ export function flowsOf(model: Model, flows: Flow[], base: Path, levels: Level[]
   const list = spendingIn(flows, pathTo(model, base, levels));
   const others = levels.find(({ kind }) => kind === 'other');
   if (!others) return list;
-  const { by, skip } = readOthers(others.id);
-  const ids = new Set(orderOf(model, seen, base, by).ids.slice(skip));
+  const { by, skip, group } = readOthers(others.id);
+  const { ids: order, amounts } = orderOf(model, seen, group === '' ? base : { ...base, group }, by);
+  // En los de un grupo no hay devoluciones.
+  const ids = new Set((group === '' ? order : order.filter((id) => amounts.get(id)! > 0)).slice(skip));
   return list.filter((flow) => ids.has(idOf(flow, by)));
 }
 

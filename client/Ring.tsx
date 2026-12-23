@@ -139,7 +139,7 @@ export function Ring({ label, parts, view, marked, money, back }: {
           box={box}
           linesOf={(id) => {
             const part = parts.find((item) => item.id === id);
-            return part ? { title: part.name, rows: [['Gasto', `${money.full(part.amount)} · ${shareText(part)}`], ...(part.klass ? [['Clase', part.klass] as [string, string]] : [])] } : null;
+            return part ? { title: part.name, rows: [['Gasto', `${money.full(part.amount)} · ${shareText(part)}`], ...(part.within ? [part.within] : [])] } : null;
           }}
         />
       </div>

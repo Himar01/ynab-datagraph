@@ -168,7 +168,109 @@ export function fitTile({ width, height, name, count, amount, share, corner }: T
     if (lines) return { ...nothing, lines, nameSize: SMALLEST, drop };
   }
   if (amountWidth <= amountRoom && (!icon || pad + nameSize * ICON_SCALE * 1.15 <= above)) return { ...nothing, icon, amount };
+  // Mejor de abajo arriba que un cuadro en blanco.
+  if (!icon && height > width && measure(text, 12.5, 600) <= height - 22) {
+    return { ...nothing, slim: true, upright: true, lines: [text], nameSize: 12.5, amountSize: 12.5 };
+  }
   return Math.min(width, height) >= 24 ? { ...nothing, icon } : nothing;
+}
+
+// ---------- Conjuntos del mosaico (GAS-10) ----------
+
+export interface SetContent {
+  // Vacío si es lo que va suelto: ni recuadro ni título.
+  name: string;
+  // Su total y su parte, ya escritos. Vacío si no se enseñan.
+  amount: string;
+  // De mayor a menor.
+  amounts: number[];
+}
+
+export interface SetLook {
+  // Entre un recuadro y otro, margen de dentro, alto del título y hueco entre cuadros.
+  apart: number;
+  pad: number;
+  head: number;
+  gap: number;
+}
+
+export interface SetTitle {
+  lines: string[];
+  // Si cabe la flecha. Sin ella también se entra.
+  arrow: boolean;
+  amount: string;
+  size: number;
+  height: number;
+}
+
+export interface PlacedSet {
+  frame: Box;
+  title: SetTitle | null;
+  // Donde van los cuadros, dentro del recuadro.
+  body: Box;
+  tiles: Box[];
+}
+
+export const TITLE_SIZE = 13.5;
+export const TITLE_SMALL = 12.5;
+export const TITLE_WEIGHT = 650;
+// La flecha del título, con su hueco.
+export const TITLE_ARROW = 18;
+const TITLE_LINE = 14;
+// Con menos sitio debajo no se pone título.
+const UNDER_TITLE = 34;
+// Desde este alto caben tres líneas de título sin comerse los cuadros.
+const THREE_LINES = 150;
+
+// De más a menos: nombre e importe, solo el nombre, el nombre en varias líneas, sin la flecha, o nada.
+function titleOf({ name, amount }: SetContent, room: number, height: number, head: number, measure: Measure): SetTitle | null {
+  const own = measure(name, TITLE_SIZE, TITLE_WEIGHT) + TITLE_ARROW;
+  const one = { lines: [name], arrow: true, size: TITLE_SIZE, height: head };
+  if (amount !== '' && own + 10 + measure(amount, TITLE_SMALL, 400) <= room) return { ...one, amount };
+  if (own <= room) return { ...one, amount: '' };
+  for (const arrow of [true, false]) {
+    const lines = wrap(name, () => room - (arrow ? TITLE_ARROW : 0), (text) => measure(text, TITLE_SMALL, TITLE_WEIGHT), height < THREE_LINES ? 2 : 3);
+    if (lines) return { lines, arrow, amount: '', size: TITLE_SMALL, height: head + (lines.length - 1) * TITLE_LINE };
+  }
+  return null;
+}
+
+const TURNS = 40;
+// Un conjunto diminuto ocupa al menos esta parte: si no, se quedaría en nada entre un hueco y otro.
+const LEAST_SET = 0.005;
+
+// Reparte el mosaico en conjuntos y cada conjunto en sus cuadros. El título y el margen quitan sitio, así que el reparto se
+// corrige hasta que un euro ocupa lo mismo en todos.
+export function placeSets(sets: SetContent[], width: number, height: number, look: SetLook, measure: Measure): PlacedSet[] {
+  const { apart, pad, head, gap } = look;
+  const amounts = sets.map((set) => add(set.amounts));
+  const totals = amounts.map((amount) => Math.max(amount, LEAST_SET * add(amounts)));
+  const place = (weights: number[]) =>
+    squares(weights, width + apart, height + apart).map((box, index) => {
+      const set = sets[index]!;
+      const frame = { x: box.x, y: box.y, width: Math.max(1, box.width - apart), height: Math.max(1, box.height - apart) };
+      const margin = set.name === '' ? 0 : Math.min(pad, frame.width / 4, frame.height / 4);
+      const title = set.name !== '' && frame.height > head + UNDER_TITLE ? titleOf(set, frame.width - 2 * (pad + 4), frame.height, head, measure) : null;
+      const top = title?.height ?? margin;
+      const body = { x: frame.x + margin, y: frame.y + top, width: frame.width - 2 * margin, height: frame.height - top - margin };
+      return { frame, title, body };
+    });
+  let weights = totals;
+  let [best, least] = [place(weights), Infinity];
+  for (let turn = 0; turn < TURNS && least > 1.002; turn++) {
+    const placed = place(weights);
+    const dense = placed.map(({ body }, index) => (body.width * body.height) / totals[index]!);
+    const error = Math.max(...dense) / Math.min(...dense);
+    if (error < least) [best, least] = [placed, error];
+    const mean = add(dense) / dense.length;
+    weights = weights.map((weight, index) => weight * (mean / dense[index]!) ** 0.6);
+  }
+  return best.map(({ frame, title, body }, index) => ({
+    frame, title, body,
+    tiles: squares(sets[index]!.amounts, body.width + gap, body.height + gap).map(({ x, y, width, height }) => ({
+      x: body.x + x, y: body.y + y, width: Math.max(3, width - gap), height: Math.max(3, height - gap),
+    })),
+  }));
 }
 
 // ---------- Anillo ----------
