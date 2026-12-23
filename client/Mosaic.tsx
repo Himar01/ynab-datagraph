@@ -12,7 +12,7 @@ import type { Box, TileText } from './shapes.ts';
 import { Tip, measure, stepBetween, useSize } from './shares.tsx';
 import type { Part, Size } from './shares.tsx';
 import type { View } from './state.ts';
-import { hasMouse, isCalm, needsShadow, useNarrow } from './theme.ts';
+import { hasMouse, isCalm, shadeOf, useNarrow } from './theme.ts';
 import { go, isOpen, openDetail } from './useView.ts';
 import { Arrow } from './pieces.tsx';
 
@@ -23,7 +23,7 @@ const FINE = { dot: 30, edge: 8 };
 const COARSE = { dot: 26, edge: 6 };
 // Con menos sitio no se acierta con la flecha: se entra desde la lista.
 const ROOM = { width: 72, height: 58 };
-// Dentro de un grupo todo es de su color: cuanto menos pesa, más oscuro. El amarillo, más anaranjado: oscuro parece dorado.
+// Dentro de un grupo todo es de su color: cuanto menos pesa, más oscuro.
 const DARKEST = 16;
 
 interface Tile extends Part {
@@ -80,7 +80,7 @@ export function Mosaic({ label, parts, view, marked, money, shaded }: {
         style={{ '--dot': `${dot}px`, '--edge': `${edge}px` } as CSSProperties}
       >
         {tiles.map(({ id, name, color, amount, level, into, box, text, share, arrow, shade }) => (
-          <div key={id} data-part={id} className={`tile${marked === id ? ' on' : ''}${needsShadow(color) ? ' bright' : ''}`} style={tileStyle(box, color, shade)}>
+          <div key={id} data-part={id} className={marked === id ? 'tile on' : 'tile'} style={tileStyle(box, color, shade)}>
             <button type="button" className="open" aria-expanded={isOpen(view, [level])} aria-label={`${name}, ${money.short(amount)}, ${share}`} onClick={() => openDetail([level])} />
             <Words text={text} />
             {arrow && (
@@ -105,7 +105,7 @@ export function Mosaic({ label, parts, view, marked, money, shaded }: {
 const placeOf = ({ x, y, width, height }: Box) => ({ left: `${x}px`, top: `${y}px`, width: `${width}px`, height: `${height}px` });
 
 const tileStyle = (box: Box, color: string, shade: number) =>
-  ({ ...placeOf(box), '--color': color, '--shade': `${shade}%`, borderRadius: Math.max(6, Math.min(18, Math.sqrt(box.width * box.height) / 11)) }) as CSSProperties;
+  ({ ...placeOf(box), '--color': color, '--toward': shadeOf(color), '--shade': `${shade}%`, borderRadius: Math.max(6, Math.min(18, Math.sqrt(box.width * box.height) / 11)) }) as CSSProperties;
 
 // El botón ya dice lo mismo a quien no ve la pantalla.
 function Words({ text: { slim, upright, icon, lines, count, amount, share, nameSize, amountSize, pad, drop } }: { text: TileText }) {

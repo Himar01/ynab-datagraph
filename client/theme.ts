@@ -32,10 +32,11 @@ const DARK: Theme = {
 };
 
 // Para el mosaico: los mismos colores, todo lo claros y vivos que deja la letra blanca de encima, con 4,5 de contraste (GAS-8).
-// El amarillo no llega a ese contraste sin volverse dorado: la letra lleva detrás una sombra que la separa del fondo.
+// El amarillo no llega a ese contraste sin volverse dorado. El usuario lo prefiere así, con la letra blanca y sin sombra.
 const YELLOW = '#f4bc0c';
 const TILES = ['#2e76ce', '#d04a12', '#008571', YELLOW, '#c4467f', '#1d882a', '#7259f2'];
-export const needsShadow = (tile: string): boolean => tile === YELLOW;
+// Hacia dónde se oscurece un cuadro: el amarillo, hacia el naranja, para que no parezca dorado.
+export const shadeOf = (tile: string): string => (tile === YELLOW ? '#f08000' : '#000');
 export const tileColor = (slot: number | null): string => (slot === null ? '#72767b' : TILES[slot]!);
 
 export const colorOf = (theme: Theme, slot: number | null): string => (slot === null ? theme.other : theme.series[slot]!);
