@@ -3,6 +3,7 @@
 
 import type { DatabaseSync } from 'node:sqlite';
 
+import { saveNames } from './db.ts';
 import { loadMovements } from './movements.ts';
 import type { Movement } from './movements.ts';
 import type { Plan } from './ynab/types.ts';
@@ -40,10 +41,15 @@ interface Snapshot {
 }
 
 // Prepara la comparación con lo que hay antes de guardar. La función que devuelve se llama después de guardar.
-export function watchChanges(db: DatabaseSync, plan: Plan): () => Changes {
+// Con el plan completo, lo que no viene es que ya no está en YNAB (ACT-8).
+export function watchChanges(db: DatabaseSync, plan: Plan, full = false): () => Changes {
+  // Un nombre nuevo no es un cambio en cada movimiento que lo lleva. Tampoco lo es al pedir solo los cambios.
+  if (full) saveNames(db, plan);
+  const own = full ? (db.prepare('SELECT id, transfer_transaction_id FROM transactions WHERE deleted = 0').all() as { id: string; transfer_transaction_id: string | null }[]) : [];
+  const listed = [...own, ...(plan.transactions ?? [])];
   // Si cambia una parte de un movimiento dividido, YNAB puede enviar solo esa parte.
-  const ids = new Set([...(plan.transactions ?? []).map((item) => item.id), ...(plan.subtransactions ?? []).map((item) => item.transaction_id)]);
-  const partners = new Map((plan.transactions ?? []).map((item) => [item.id, item.transfer_transaction_id]));
+  const ids = new Set([...listed.map((item) => item.id), ...(plan.subtransactions ?? []).map((item) => item.transaction_id)]);
+  const partners = new Map(listed.map((item) => [item.id, item.transfer_transaction_id]));
   const cells = (plan.months ?? []).flatMap((month) => (month.categories ?? []).map((category) => [month.month, category.id] as const));
 
   const look = (): Snapshot => {

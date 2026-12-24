@@ -12,6 +12,8 @@ import { readVersion, testVersion } from './version.ts';
 import { YnabAuth } from './ynab/oauth.ts';
 import { YnabReader } from './ynab/read-client.ts';
 
+const HOUR_MS = 60 * 60_000;
+
 const config = loadConfig(process.env);
 checkDataDir(config.dataDir);
 
@@ -33,11 +35,16 @@ const source =
         () => auth.connected,
         config.ynab?.planId ?? null,
       );
-const sync = new SyncService(writer, source, (changes, at) => history.add(changes, at));
-// Los datos ficticios empiezan de cero cada vez. Los de YNAB solo se piden al pulsar «Actualizar».
+const sync = new SyncService(writer, source, (changes, at, weekly) => history.add(changes, at, weekly));
+// Los datos ficticios empiezan de cero cada vez. Los de YNAB se piden al pulsar «Actualizar» y en la revisión semanal.
 if (config.ynab === null) {
   history.clear();
   await sync.sync();
+} else {
+  // Cada hora se mira la fecha de la última descarga completa. Solo se pide algo a YNAB si han pasado 7 días (ACT-9).
+  setInterval(() => {
+    sync.reviewIfDue().catch((error: unknown) => console.error('Error en la revisión semanal:', error));
+  }, HOUR_MS).unref();
 }
 
 const version = readVersion() ?? testVersion(process.env.ULTIMA_ENTREGA);

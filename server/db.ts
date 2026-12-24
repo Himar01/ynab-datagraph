@@ -195,7 +195,7 @@ export function getMeta(db: DatabaseSync, key: string): string | null {
   return row?.value ?? null;
 }
 
-function setMeta(db: DatabaseSync, key: string, value: string): void {
+export function setMeta(db: DatabaseSync, key: string, value: string): void {
   db.prepare(
     'INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value',
   ).run(key, value);
@@ -203,10 +203,12 @@ function setMeta(db: DatabaseSync, key: string, value: string): void {
 
 // Guarda una respuesta de YNAB. Los datos y el número de versión van en la misma transacción:
 // si algo falla, no se guarda nada y la próxima sincronización vuelve a pedir esos cambios.
-// `beforeCommit` se ejecuta con todo guardado y aún sin confirmar: si falla, tampoco se guardan los datos.
-export function saveExport(db: DatabaseSync, data: PlanExport, full: boolean, now: Date, beforeCommit?: () => void): void {
+// `watch` mira la copia antes de tocarla. Lo que devuelve se ejecuta con todo guardado y aún sin confirmar:
+// si falla, tampoco se guardan los datos.
+export function saveExport(db: DatabaseSync, data: PlanExport, full: boolean, now: Date, watch?: () => () => void): void {
   const { plan } = data;
   inTransaction(db, () => {
+    const beforeCommit = watch?.();
     if (full) {
       db.exec('DELETE FROM meta');
       for (const name of Object.keys(TABLES)) db.exec(`DELETE FROM ${name}`);
@@ -217,8 +219,15 @@ export function saveExport(db: DatabaseSync, data: PlanExport, full: boolean, no
     if (plan.currency_format) setMeta(db, 'currency_format', JSON.stringify(plan.currency_format));
     setMeta(db, 'server_knowledge', String(data.server_knowledge));
     setMeta(db, 'synced_at', now.toISOString());
+    if (full) setMeta(db, 'full_at', now.toISOString());
     beforeCommit?.();
   });
+}
+
+// Pone los nombres nuevos en la copia que se va a sustituir.
+export function saveNames(db: DatabaseSync, plan: Plan): void {
+  const rows = rowsByTable(plan);
+  for (const name of ['accounts', 'category_groups', 'categories', 'payees']) upsert(db, name, rows[name]!);
 }
 
 function rowsByTable(plan: Plan): Record<string, object[]> {

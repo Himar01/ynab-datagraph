@@ -2,6 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 
 import { countChanges } from '../server/changes.ts';
@@ -39,10 +40,18 @@ async function run(replies: Partial<Plan>[], work: (recorded: Changes[], tools: 
   const writer = openWriter(folder.path('copia.sqlite'));
   const recorded: Changes[] = [];
   const queue = [START, ...replies];
+  const kept = new Map<string, Transaction>();
   let knowledge = 0;
+  // Los saldos van siempre al día, como en YNAB: si no cuadraran, se descargaría todo (ACT-7).
+  const next = (): Partial<Plan> => {
+    const reply = queue.shift()!;
+    for (const one of reply.transactions ?? []) kept.set(one.id, one);
+    const balance = (id: string) => [...kept.values()].filter((one) => one.account_id === id && !one.deleted).reduce((sum, one) => sum + one.amount, 0);
+    return { ...reply, accounts: START.accounts!.map((one) => ({ ...one, balance: balance(one.id) })) };
+  };
   const source = {
     ready: true, minIntervalMs: 0, choosePlan: async () => 'plan',
-    load: async () => ({ plan: { id: 'plan', name: 'P', ...queue.shift() }, server_knowledge: ++knowledge }),
+    load: async () => ({ plan: { id: 'plan', name: 'P', ...next() }, server_knowledge: ++knowledge }),
   };
   const sync = new SyncService(writer, source, (changes) => recorded.push(changes));
   try {
@@ -116,6 +125,20 @@ test('ACT-5: el historial está en otro archivo y sigue igual si se reconstruye 
   folder.remove();
 });
 
+test('ACT-5: un historial anterior a la v1.5 se conserva y admite entradas de la revisión semanal', () => {
+  const folder = temporaryFolder();
+  const old = new DatabaseSync(folder.path('ajustes.sqlite'));
+  old.exec('CREATE TABLE history (id INTEGER PRIMARY KEY, at TEXT NOT NULL, counts TEXT NOT NULL, changes TEXT NOT NULL)');
+  const none = { added: [], edited: [], removed: [], assigned: [], downloaded: 3 };
+  old.prepare('INSERT INTO history (at, counts, changes) VALUES (?, ?, ?)').run('2026-12-01T00:00:00.000Z', JSON.stringify(countChanges(none)), JSON.stringify(none));
+  old.close();
+  const history = new HistoryStore(folder.path('ajustes.sqlite'));
+  assert.equal(history.add(none, new Date('2026-12-08T00:00:00Z'), true), 2);
+  assert.deepEqual(history.list().map((entry) => [entry.id, entry.weekly, entry.counts.downloaded]), [[2, true, 3], [1, false, 3]]);
+  history.close();
+  folder.remove();
+});
+
 test('ACT-4: si no se puede anotar el cambio, tampoco se guardan los datos', async () => {
   const folder = temporaryFolder();
   const writer = openWriter(folder.path('copia.sqlite'));
@@ -147,10 +170,13 @@ test('MOV-6: el registro enseña traspasos, repartos y notas', async () => {
   });
 });
 
-test('ACT-1: el servidor no tiene ningún temporizador ni pide datos por su cuenta', () => {
+test('ACT-1 y ACT-9: el único temporizador es el de la revisión semanal, y solo con YNAB', () => {
   const read = (path: string): string => readFileSync(path, 'utf8');
-  for (const path of ['server/main.ts', 'server/sync.ts', 'server/http.ts']) assert.doesNotMatch(read(path), /setInterval|setTimeout/, path);
+  for (const path of ['server/sync.ts', 'server/http.ts']) assert.doesNotMatch(read(path), /setInterval|setTimeout/, path);
+  assert.equal([...read('server/main.ts').matchAll(/setInterval|setTimeout/g)].length, 1);
+  assert.match(read('server/main.ts'), /\} else \{\n.*\n  setInterval\(\(\) => \{\n    sync\.reviewIfDue\(\)/);
+  assert.equal([...read('server/http.ts').matchAll(/reviewIfDue/g)].length, 0);
   assert.equal([...read('server/http.ts').matchAll(/sync\.sync\(/g)].length, 1);
-  assert.match(read('server/main.ts'), /if \(config\.ynab === null\) \{\n  history\.clear\(\);\n  await sync\.sync\(\);\n\}/);
+  assert.match(read('server/main.ts'), /if \(config\.ynab === null\) \{\n  history\.clear\(\);\n  await sync\.sync\(\);\n\} else/);
   assert.equal([...read('server/main.ts').matchAll(/sync\.sync\(/g)].length, 1);
 });

@@ -25,6 +25,11 @@ export const ACCOUNTS_SQL = `
   GROUP BY a.id
   ORDER BY a.closed, a.on_budget DESC, a.name`;
 
+// Cuentas cuyo saldo no es la suma de sus transacciones.
+export const UNBALANCED_SQL = `SELECT COUNT(*) AS total FROM (${ACCOUNTS_SQL}) WHERE balance <> computed_balance`;
+
+export const isBalanced = (db: DatabaseSync): boolean => (db.prepare(UNBALANCED_SQL).get() as { total: number }).total === 0;
+
 // Transacciones divididas cuyas partes no suman el total.
 export const BROKEN_SPLITS_SQL = `
   SELECT COUNT(*) AS total FROM (

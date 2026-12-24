@@ -78,6 +78,8 @@ export interface Transaction {
   category_id?: string | null;
   transfer_account_id?: string | null;
   transfer_transaction_id?: string | null;
+  // El otro movimiento, si YNAB lo ha emparejado con uno importado del banco. Lo llevan los dos.
+  matched_transaction_id?: string | null;
   deleted: boolean;
 }
 

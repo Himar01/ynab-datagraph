@@ -122,7 +122,11 @@ async function handle(
       return changes === null ? sendText(response, 404, 'No encontrado.') : sendJson(response, changes);
     }
 
-    // Lee los cambios de YNAB y actualiza la copia local. No envía nada a YNAB. Es lo único que pide datos a YNAB.
+    // Cómo va la actualización. La página lo pregunta mientras espera (ACT-11).
+    case '/api/status':
+      return sendJson(response, parts.sync.status());
+
+    // Lee los cambios de YNAB y actualiza la copia local. No envía nada a YNAB. Solo esto y la revisión semanal piden datos a YNAB.
     case '/api/sync':
       return sendJson(response, await parts.sync.sync(url.searchParams.get('full') === '1'));
 
