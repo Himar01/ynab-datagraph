@@ -83,6 +83,8 @@ export function useCompareDrag(box: RefObject<HTMLElement | null>, chart: RefObj
       const options = { capture: true, signal: during.signal };
       window.addEventListener('pointermove', move, options);
       window.addEventListener('mousemove', quiet, options);
+      // En Edge, ECharts escucha este otro.
+      window.addEventListener('pointermove', quiet, options);
       window.addEventListener('pointerup', stop, options);
       window.addEventListener('pointercancel', stop, options);
       // Sin `capture`: con él llegaría también cuando un botón pierde el foco al pulsar el gráfico.
