@@ -211,4 +211,6 @@ npx esbuild@0.28.2 client/main.tsx --bundle --minify --format=esm --target=es202
 
 ---
 
-Not affiliated with or endorsed by YNAB. React and ECharts keep their own licenses, included next to their files.
+Released under the [MIT License](LICENSE). React and ECharts keep their own licenses, included next to their files.
+
+Not affiliated with or endorsed by YNAB.
