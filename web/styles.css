@@ -435,6 +435,9 @@ button.row:hover .track, .row[aria-expanded="true"] .track { background: var(--l
 .stairs u { position: absolute; left: 86%; width: 28%; border-top: 1.5px solid var(--muted); opacity: 0.6; }
 .stairs em { position: absolute; left: -20%; right: -20%; padding-bottom: 0.15rem; color: var(--muted); font-size: 0.75rem; font-style: normal; font-weight: 600; letter-spacing: -0.02em; }
 .stairs em.bad { color: var(--bad); }
+/* Donde la columna es más estrecha que el nombre del mes, sale uno sí y otro no. */
+.stairs button { container-type: inline-size; }
+@container (max-width: 2.7rem) { .stairs small.far { display: none; } }
 .stairs small { position: absolute; top: calc(100% + 0.3rem); left: 50%; translate: -50% 0; font-size: 0.78rem; }
 
 /* Ajustes */
