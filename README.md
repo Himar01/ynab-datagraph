@@ -2,7 +2,7 @@
 
 Aplicación web personal con gráficos sobre tus datos de [YNAB](https://www.ynab.com). Funciona en tu propio servidor, se abre desde el PC o el móvil y **solo lee**: no puede modificar nada en YNAB.
 
-> **Estado:** conectada con YNAB y en uso. La segunda fase, el panel interactivo, está terminada.
+> **Estado:** conectada con YNAB y en uso. Las tres primeras fases están terminadas.
 
 ## Qué muestra
 
