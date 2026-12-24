@@ -1,5 +1,7 @@
 import { useMemo } from 'react';
 
+import { tr } from '../../server/language.ts';
+
 import {
   NONE, OTHER, PALETTE_SIZE, asideGroups, breakdown, classIdOf, classNameOf, classesOf, comparePeriods, dailySpending, groupColors, idOf, lastComparableDay, nameOf,
   orderOf, planOf, rangeOf, shareOf, spendingIn, sum, sumBySlot, totals, usedShare, withClass,
@@ -31,7 +33,7 @@ import { colorOf, tileColor, useTheme } from '../theme.ts';
 import type { Theme } from '../theme.ts';
 import { go, isOpen, linkTo, openDetail } from '../useView.ts';
 
-const TAB_NAMES: Record<(typeof SPENDING_TABS)[number], string> = { '': 'Distribución', evo: 'Evolución', comp: 'Comparar', cal: 'Calendario', plan: 'Plan' };
+const TAB_NAMES: Record<(typeof SPENDING_TABS)[number], string> = { '': tr('Distribución', 'Breakdown'), evo: tr('Evolución', 'Trend'), comp: tr('Comparar', 'Compare'), cal: tr('Calendario', 'Calendar'), plan: 'Plan' };
 
 // El nivel y el desglose se conservan al cambiar de pestaña; lo quitado de la lista, no.
 export const spendingTabs = (view: View) =>
@@ -158,7 +160,7 @@ const listInGroups = (view: View, items: Item[], rows: RowItem[], money: Money):
     const { set, setName } = items[index]!;
     if (index === 0 ? set === '' : items[index - 1]!.set === set) return row;
     const total = sum(items.filter((item) => item.set === set && !view.off.includes(item.id)).map((item) => item.total));
-    return { ...row, heading: <SetHeading name={setName || 'El resto'} total={money.short(total)} into={set === '' ? null : enter(view, 'group', set)} /> };
+    return { ...row, heading: <SetHeading name={setName || tr('El resto', 'The rest')} total={money.short(total)} into={set === '' ? null : enter(view, 'group', set)} /> };
   });
 
 // Una columna más en las tablas de grupos.
@@ -179,25 +181,25 @@ const ByChoice = ({ choices, by }: Place) =>
   choices.length > 1 && (
     <Segmented
       className="by"
-      label="Ver por"
+      label={tr('Ver por', 'View by')}
       value={by}
       options={choices.map((value) => ({ value, text: BY_NAMES[value] }))}
       onChange={(value) => go({ by: value === choices[0] ? '' : value, o: 0, off: [], det: '', dr: '' })}
     />
   );
 
-const NOTHING_LEFT = <p className="empty">Has quitado todos los elementos. Devuelve alguno desde la lista.</p>;
+const NOTHING_LEFT = <p className="empty">{tr('Has quitado todos los elementos. Devuelve alguno desde la lista.', 'You have removed every item. Bring one back from the list.')}</p>;
 
 // El calendario y el plan son de un solo mes: con más fechas elegidas, enseñan el último.
-const OneMonth = ({ period }: SectionProps) => (monthsIn(period).length > 1 ? <> Es el último mes de las fechas elegidas.</> : null);
+const OneMonth = ({ period }: SectionProps) => (monthsIn(period).length > 1 ? <> {tr('Es el último mes de las fechas elegidas.', 'It is the last month of the chosen dates.')}</> : null);
 
 const EmptyNote = ({ empty }: { empty: number }) =>
-  empty > 0 && <p className="muted">{plural(empty, 'elemento sin gasto, oculto.', 'elementos sin gasto, ocultos.')}</p>;
+  empty > 0 && <p className="muted">{plural(empty, tr('elemento sin gasto, oculto.', 'item without spending, hidden.'), tr('elementos sin gasto, ocultos.', 'items without spending, hidden.'))}</p>;
 
 const AllMovements = ({ view, place }: { view: View; place: string | null }) => (
   <p>
     <a href={linkTo(view, { ...LOCAL, ...samePeriodAs(view), l: view.l, g: view.g, c: view.c, s: 'movimientos', k: 'out' })}>
-      Buscar en los movimientos{place ? ` de ${place}` : ''}
+      {tr('Buscar en los movimientos', 'Search the transactions')}{place ? tr(` de ${place}`, ` in ${place}`) : ''}
     </a>
   </p>
 );
@@ -237,13 +239,13 @@ function Distribution(props: SectionProps) {
   // Un grupo pequeño entre las categorías se entra como un grupo.
   const intoOf = (item: Item) => enter(view, item.level.kind === 'group' ? 'group' : by, item.id);
   const withinOf = (item: Item & { klass?: string }): string | undefined => (sets === 'group' ? item.setName : item.klass);
-  const around = sets === 'group' ? 'Grupo' : 'Clase';
+  const around = sets === 'group' ? tr('Grupo', 'Group') : tr('Clase', 'Class');
   const parts = useMemo(() => {
     const partOf = (item: Item & { klass?: string }): Part => {
       const within = withinOf(item);
       return {
         id: item.id, name: item.name, within: within ? [around, within] : null, color: paint(item.color), amount: item.total,
-        level: item.level, count: item.inside > 0 ? plural(item.inside, 'categoría', 'categorías') : (counts.get(item.id) ?? ''), into: intoOf(item),
+        level: item.level, count: item.inside > 0 ? plural(item.inside, tr('categoría', 'category'), tr('categorías', 'categories')) : (counts.get(item.id) ?? ''), into: intoOf(item),
       };
     };
     return new Map(visible.map((item) => [item.id, partOf(item)]));
@@ -266,15 +268,15 @@ function Distribution(props: SectionProps) {
   const amounts = visible.map((item) => item.total);
   const list = items.map((item): RowItem => ({
     ...seriesRow(item, amounts, paint, money, item.level, view.off),
-    note: item.inside > 0 && plural(item.inside, 'categoría', 'categorías'),
+    note: item.inside > 0 && plural(item.inside, tr('categoría', 'category'), tr('categorías', 'categories')),
     into: form === '' ? null : intoOf(item),
   }));
   const up = leave(view);
   // Adónde se vuelve: el nivel de arriba, con el nombre que lleva en el camino.
-  const back = up && { name: view.o > 1 ? 'Otros' : levelIn({ model, view: { ...view, ...up } }).place ?? 'todo', change: up };
+  const back = up && { name: view.o > 1 ? tr('Otros', 'Other') : levelIn({ model, view: { ...view, ...up } }).place ?? tr('todo', 'everything'), change: up };
   const shape = { view, marked: mark?.id ?? null, money };
   const canEnter = [...parts.values()].some((part) => part.into);
-  const waysIn = [...(canEnter ? ['su flecha'] : []), ...(tileSets.some((set) => set.into) ? ['un título'] : [])].join(' o ');
+  const waysIn = [...(canEnter ? [tr('su flecha', 'its arrow')] : []), ...(tileSets.some((set) => set.into) ? [tr('un título', 'a title')] : [])].join(tr(' o ', ' or '));
   const rows = (
     <>
       <Rows view={view} off={view.off} items={sets === 'group' ? listInGroups(view, items, list, money) : inClasses(view, by) ? listInClasses(model, view, list, money) : list} />
@@ -285,16 +287,16 @@ function Distribution(props: SectionProps) {
 
   return (
     <>
-      <Title note={<>Gasto {ofPeriod(period)}.</>}>
-        {place ? `${place}:` : 'Has gastado'} {money.short(total)}
+      <Title note={<>{tr('Gasto', 'Spending')} {ofPeriod(period)}.</>}>
+        {place ? `${place}:` : tr('Has gastado', 'You spent')} {money.short(total)}
       </Title>
       <div className="controls">
         <Trail view={view} model={model} />
         <div className="choices">
           <ByChoice {...level} />
           <Segmented
-            label="Forma"
-            options={[{ value: '', text: 'Barras' }, { value: 'donut', text: 'Anillo' }, { value: 'map', text: 'Mosaico' }]}
+            label={tr('Forma', 'Shape')}
+            options={[{ value: '', text: tr('Barras', 'Bars') }, { value: 'donut', text: tr('Anillo', 'Donut') }, { value: 'map', text: tr('Mosaico', 'Mosaic') }]}
             value={form}
             onChange={(v) => go({ v, o: 0, off: view.off.filter((id) => !isOthers(id)), ...(view.det.startsWith('other') && { det: '', dr: '' }) })}
           />
@@ -302,7 +304,7 @@ function Distribution(props: SectionProps) {
       </div>
 
       {items.length === 0 ? (
-        <p>No hay gastos con estos filtros.</p>
+        <p>{tr('No hay gastos con estos filtros.', 'There is no spending with these filters.')}</p>
       ) : (
         <div className="split">
           <ChartOrTable
@@ -314,25 +316,25 @@ function Distribution(props: SectionProps) {
               ) : visible.length === 0 ? (
                 NOTHING_LEFT
               ) : form === 'donut' ? (
-                <Ring label="Anillo con el reparto del gasto" parts={[...parts.values()]} {...shape} back={back} />
+                <Ring label={tr('Anillo con el reparto del gasto', 'Donut with the spending breakdown')} parts={[...parts.values()]} {...shape} back={back} />
               ) : (
-                <Mosaic label="Mosaico con el reparto del gasto" sets={tileSets} {...shape} />
+                <Mosaic label={tr('Mosaico con el reparto del gasto', 'Mosaic with the spending breakdown')} sets={tileSets} {...shape} />
               )
             }
-            head={[BY_NAMES[by], ...(isAround ? [around] : []), 'Gasto', 'Parte']}
+            head={[BY_NAMES[by], ...(isAround ? [around] : []), tr('Gasto', 'Spending'), tr('Parte', 'Share')]}
             rows={visible.map((item) => [
               <Cell level={item.level}>{item.name}</Cell>, ...(isAround ? [withinOf(item) ?? ''] : []), money.full(item.total), percent(shareOf(item.total, amounts) ?? 0),
             ])}
           >
             <p className="muted">
-              {form === '' && 'Pulsa un nombre para ver su detalle. El cuadro de color lo quita.'}
-              {form === 'map' && `Pulsa un cuadro para ver su detalle${waysIn && `, o ${waysIn} para entrar`}.`}
-              {form === 'donut' && `Pulsa un color para ver su detalle${canEnter ? ', o un nombre para entrar' : ''}.`}
+              {form === '' && tr('Pulsa un nombre para ver su detalle. El cuadro de color lo quita.', 'Select a name for its details. The coloured square removes it.')}
+              {form === 'map' && tr(`Pulsa un cuadro para ver su detalle${waysIn && `, o ${waysIn} para entrar`}.`, `Select a tile for its details${waysIn && `, or ${waysIn} to go into it`}.`)}
+              {form === 'donut' && tr(`Pulsa un color para ver su detalle${canEnter ? ', o un nombre para entrar' : ''}.`, `Select a colour for its details${canEnter ? ', or a name to go into it' : ''}.`)}
             </p>
           </ChartOrTable>
           <div>
             {form !== '' && rows}
-            <h2>Los gastos más grandes</h2>
+            <h2>{tr('Los gastos más grandes', 'Biggest expenses')}</h2>
             <Lines key={view.l + view.g + view.c} list={biggest.slice(0, 100)} first={form === '' ? BIGGEST : 5} today={model.today} amount={(line) => money.full(line.amount)} />
             <AllMovements view={view} place={place} />
           </div>
@@ -342,7 +344,7 @@ function Distribution(props: SectionProps) {
       {(inFavor.length > 0 || (place === null && model.settings.aside.length > 0)) && (
         <div className="cards">
           {inFavor.length > 0 && (
-            <Card title="Más entradas que gasto" note={`Reembolsos y devoluciones. No salen en el gráfico, pero restan: el gasto queda en ${money.short(total)}.`}>
+            <Card title={tr('Más entradas que gasto', 'More coming in than going out')} note={tr(`Reembolsos y devoluciones. No salen en el gráfico, pero restan: el gasto queda en ${money.short(total)}.`, `Refunds and returns. They are not in the chart, but they count: spending comes down to ${money.short(total)}.`)}>
               <Rows
                 view={view}
                 items={inClasses(view, by) ? classRows(model, favor, null) : favor}
@@ -359,7 +361,7 @@ function Distribution(props: SectionProps) {
 // Cuántas cosas hay dentro de cada parte: «14 categorías».
 function countInside(spending: Flow[], by: By, rest: number): Map<string, string> {
   const words: Record<By, [string, string]> = {
-    class: ['clase', 'clases'], group: ['grupo', 'grupos'], category: ['categoría', 'categorías'], payee: ['beneficiario', 'beneficiarios'],
+    class: [tr('clase', 'class'), tr('clases', 'classes')], group: [tr('grupo', 'group'), tr('grupos', 'groups')], category: [tr('categoría', 'category'), tr('categorías', 'categories')], payee: [tr('beneficiario', 'payee'), tr('beneficiarios', 'payees')],
   };
   const counts = new Map([[OTHER, plural(rest, ...words[by])]]);
   const inner = by === 'class' ? 'group' : by === 'group' ? 'category' : null;
@@ -391,7 +393,7 @@ export function Aside({ model, view, money, flows, period }: SectionProps) {
   const rows = asideGroups(model, flows, period);
   if (rows.length === 0) return null;
   return (
-    <Card title="Aparte del gasto" note="No cuenta en los totales. El acumulado es desde el principio: en un préstamo, lo que falta por devolver.">
+    <Card title={tr('Aparte del gasto', 'Set aside')} note={tr('No cuenta en los totales. El acumulado es desde el principio: en un préstamo, lo que falta por devolver.', 'Not counted in the totals. The running total goes back to the beginning: for a loan, what is still owed.')}>
       <Rows
         view={view}
         items={classRows(
@@ -399,7 +401,7 @@ export function Aside({ model, view, money, flows, period }: SectionProps) {
           rows.map((row) => ({
             id: row.id,
             name: row.name,
-            note: `Acumulado: ${money.short(row.ever)}`,
+            note: tr(`Acumulado: ${money.short(row.ever)}`, `Running total: ${money.short(row.ever)}`),
             amount: row.total,
             color: row.total < 0 ? 'var(--good)' : 'var(--muted)',
             level: { kind: 'group', id: row.id },
@@ -409,7 +411,7 @@ export function Aside({ model, view, money, flows, period }: SectionProps) {
         )}
       />
       <p>
-        <a href={linkTo(view, { ...LOCAL, s: 'ajustes', tab: 'own' })}>Cambiar qué va aparte</a>
+        <a href={linkTo(view, { ...LOCAL, s: 'ajustes', tab: 'own' })}>{tr('Cambiar qué va aparte', 'Change what is set aside')}</a>
       </p>
     </Card>
   );
@@ -450,22 +452,22 @@ function Evolution(props: SectionProps) {
         note={
           <>
             {complete.length > 0 &&
-              `${byDay ? `Media de ${plural(complete.length, 'día', 'días')}` : complete.length === 1 ? 'En el único mes completo' : `Media de los ${complete.length} meses completos`}. `}
-            En total, {money.short(sum(inPath))} {ofPeriod(period)}.<CutNote slots={slots} />
+              `${byDay ? `${tr('Media de', 'Average of')} ${plural(complete.length, tr('día', 'day'), tr('días', 'days'))}` : complete.length === 1 ? tr('En el único mes completo', 'In the only complete month') : tr(`Media de los ${complete.length} meses completos`, `Average of the ${complete.length} complete months`)}. `}
+            {tr('En total,', 'In total,')} {money.short(sum(inPath))} {ofPeriod(period)}.<CutNote slots={slots} />
           </>
         }
       >
-        {place ? `${place}: ` : 'Gastas '}
-        {complete.length > 0 ? `${money.short(Math.round(sum(complete) / complete.length))} al ${byDay ? 'día' : 'mes'}` : money.short(sum(inPath))}
+        {place ? `${place}: ` : tr('Gastas ', 'You spend ')}
+        {complete.length > 0 ? `${money.short(Math.round(sum(complete) / complete.length))} ${tr(byDay ? 'al día' : 'al mes', byDay ? 'a day' : 'a month')}` : money.short(sum(inPath))}
       </Title>
       <div className="controls">
         <Trail view={view} model={model} />
         <div className="choices">
           <ByChoice {...level} />
-          <Segmented label="Forma" options={[{ value: '', text: 'Barras' }, { value: 'lines', text: 'Líneas' }]} value={lines ? 'lines' : ''} onChange={(v) => go({ v })} />
+          <Segmented label={tr('Forma', 'Shape')} options={[{ value: '', text: tr('Barras', 'Bars') }, { value: 'lines', text: tr('Líneas', 'Lines') }]} value={lines ? 'lines' : ''} onChange={(v) => go({ v })} />
           <Segmented
-            label="Medida"
-            options={[{ value: 0, text: 'Importe' }, { value: 1, text: '%', label: 'Porcentaje de cada barra' }]}
+            label={tr('Medida', 'Measure')}
+            options={[{ value: 0, text: tr('Importe', 'Amount') }, { value: 1, text: '%', label: tr('Porcentaje de cada barra', 'Percentage of each bar') }]}
             value={view.pct}
             onChange={(pct) => go({ pct })}
           />
@@ -473,7 +475,7 @@ function Evolution(props: SectionProps) {
       </div>
 
       {series.length === 0 ? (
-        <p>No hay gastos con estos filtros.</p>
+        <p>{tr('No hay gastos con estos filtros.', 'There is no spending with these filters.')}</p>
       ) : (
         <div className="split">
           <ChartOrTable
@@ -484,14 +486,14 @@ function Evolution(props: SectionProps) {
                 NOTHING_LEFT
               ) : (
                 <Chart
-                  label={`${lines ? 'Líneas' : 'Barras apiladas'} con el gasto de cada ${byDay ? 'día' : 'mes'}`}
+                  label={tr(`${lines ? tr('Líneas', 'Lines') : 'Barras apiladas'} con el gasto de cada ${byDay ? 'día' : 'mes'}`, `${lines ? 'Lines' : 'Stacked bars'} with the spending of each ${byDay ? 'day' : 'month'}`)}
                   option={option}
                   compare={compare}
                   onClick={({ index, series: id }) => openDetail([id === '' ? { kind: 'out', id: '' } : levelOf(by, until, id)], datesOf(slots[index]!))}
                 />
               )
             }
-            head={[byDay ? 'Día' : 'Mes', ...visible.map((item) => <>{item.name}{item.klass && <small>{item.klass}</small>}</>), 'Total']}
+            head={[byDay ? tr('Día', 'Day') : tr('Mes', 'Month'), ...visible.map((item) => <>{item.name}{item.klass && <small>{item.klass}</small>}</>), 'Total']}
             rows={slots
               .map((slot, index) => {
                 const values = visible.map((item) => item.values[index]!);
@@ -506,7 +508,7 @@ function Evolution(props: SectionProps) {
               })
               .reverse()}
           >
-            <p className="muted">Pulsa un color para ver su detalle, o la columna para verla entera. <CompareHint compare={compare} byDay={byDay} /></p>
+            <p className="muted">{tr('Pulsa un color para ver su detalle, o la columna para verla entera.', 'Select a colour for its details, or the column to see all of it.')} <CompareHint compare={compare} byDay={byDay} /></p>
           </ChartOrTable>
           <div>
             <Rows view={view} off={view.off} items={inClasses(view, by) ? listInClasses(model, view, rows, money) : rows} />
@@ -535,11 +537,11 @@ function Comparison(props: SectionProps) {
   }, [model, flows, path, by, compared]);
   const now = sum(rows.map((row) => row.now));
   const before = sum(rows.map((row) => row.before));
-  const verb = compared?.ongoing ? 'Llevas gastado' : 'Gastaste';
+  const verb = compared?.ongoing ? tr('Llevas gastado', 'So far you have spent') : tr('Gastaste', 'You spent');
   const items = rows.map((row): RowItem => ({
     id: row.id,
     name: row.name,
-    note: `Antes, ${money.short(row.before)}`,
+    note: tr(`Antes, ${money.short(row.before)}`, `Before, ${money.short(row.before)}`),
     amount: row.now,
     color: row.now < 0 ? 'var(--good)' : 'var(--data)',
     level: { kind: by, id: row.id },
@@ -555,50 +557,53 @@ function Comparison(props: SectionProps) {
       <Title
         note={
           compared === null
-            ? `No hay datos de ${view.cmp === 'year' ? 'las mismas fechas del año pasado' : 'un periodo anterior igual de largo'}. Elige unas fechas más recientes o más cortas.`
-            : `${money.short(now)} ${inPeriodText(period)}, frente a ${money.short(before)}${compared.ongoing ? ` hasta el ${shortDate(compared.before.to)}` : ''}.`
+            ? tr(
+                `No hay datos de ${view.cmp === 'year' ? 'las mismas fechas del año pasado' : 'un periodo anterior igual de largo'}. Elige unas fechas más recientes o más cortas.`,
+                `There is no data for ${view.cmp === 'year' ? 'the same dates last year' : 'an earlier period of the same length'}. Choose more recent or shorter dates.`,
+              )
+            : `${money.short(now)} ${inPeriodText(period)}, ${tr('frente a', 'compared with')} ${money.short(before)}${compared.ongoing ? ` ${tr('hasta el', 'up to')} ${shortDate(compared.before.to)}` : ''}.`
         }
       >
         {place && `${place}: `}
         {compared === null
-          ? place ? 'sin comparación' : 'Sin comparación'
+          ? place ? tr('sin comparación', 'nothing to compare') : tr('Sin comparación', 'Nothing to compare')
           : now === before
-            ? `${place ? verb.toLowerCase() : verb} lo mismo que ${inPeriodText(compared.other)}`
-            : `${place ? '' : `${verb} `}${money.short(Math.abs(now - before))} ${now > before ? 'más' : 'menos'} que ${inPeriodText(compared.other)}`}
+            ? `${place ? verb.toLowerCase() : verb} ${tr('lo mismo que', 'the same as')} ${inPeriodText(compared.other)}`
+            : `${place ? '' : `${verb} `}${money.short(Math.abs(now - before))} ${now > before ? tr('más que', 'more than') : tr('menos que', 'less than')} ${inPeriodText(compared.other)}`}
       </Title>
       <div className="controls">
         <Trail view={view} model={model} />
         <div className="choices">
           <ByChoice {...level} />
           <Segmented
-            label="Comparar con"
-            options={[{ value: '', text: 'Periodo anterior' }, { value: 'year', text: 'Año pasado' }]}
+            label={tr('Comparar con', 'Compare with')}
+            options={[{ value: '', text: tr('Periodo anterior', 'Previous period') }, { value: 'year', text: tr('Año pasado', 'Last year') }]}
             value={view.cmp}
             onChange={(cmp) => go({ cmp })}
           />
         </div>
       </div>
-      {compared && rows.length === 0 && <p>No hay gastos con estos filtros en ninguno de los dos periodos.</p>}
+      {compared && rows.length === 0 && <p>{tr('No hay gastos con estos filtros en ninguno de los dos periodos.', 'There is no spending with these filters in either period.')}</p>}
       {compared && rows.length > 0 && (
         <div className="split">
           <ChartOrTable
             id="comparar"
             view={view}
             chart={<Rows view={view} items={inClasses(view, by) ? classRows(model, items, money.short) : items} />}
-            head={[BY_NAMES[by], ...classColumn(rows[0]!.klass && 'Clase'), periodText(compared.other), periodText(period), 'Diferencia']}
+            head={[BY_NAMES[by], ...classColumn(rows[0]!.klass && tr('Clase', 'Class')), periodText(compared.other), periodText(period), tr('Diferencia', 'Difference')]}
             rows={rows.map((row) => [<Cell level={{ kind: by, id: row.id }}>{row.name}</Cell>, ...classColumn(row.klass), money.full(row.before), money.full(row.now), money.full(row.change)])}
           >
-            <p className="muted">De lo que más gastas ahora a lo que menos. La flecha dice cuánto ha cambiado.</p>
+            <p className="muted">{tr('De lo que más gastas ahora a lo que menos. La flecha dice cuánto ha cambiado.', 'From what you spend the most on now to the least. The arrow says how much it changed.')}</p>
           </ChartOrTable>
           <div>
-            <h2>Los dos periodos</h2>
+            <h2>{tr('Los dos periodos', 'Both periods')}</h2>
             <Rows
               view={view}
               items={[
                 { id: 'now', name: capital(periodText(period)), amount: now, color: 'var(--data)', value: money.short(now) },
                 {
                   id: 'before', name: capital(periodText(compared.other)), amount: before, color: 'var(--muted)', value: money.short(before),
-                  note: compared.ongoing && `Hasta el ${shortDate(compared.before.to)}`,
+                  note: compared.ongoing && `${tr('Hasta el', 'Up to')} ${shortDate(compared.before.to)}`,
                 },
               ]}
             />
@@ -613,8 +618,11 @@ const capital = (text: string): string => text[0]!.toUpperCase() + text.slice(1)
 
 // ---------- Calendario ----------
 
-const WEEK = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
-const WEEK_LETTERS = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
+const WEEK = tr(
+  ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'],
+  ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
+);
+const WEEK_LETTERS = tr(['L', 'M', 'X', 'J', 'V', 'S', 'D'], ['M', 'T', 'W', 'T', 'F', 'S', 'S']);
 const TOP_DAYS = 6;
 
 function Calendar(props: SectionProps) {
@@ -639,11 +647,11 @@ function Calendar(props: SectionProps) {
       <Title
         note={
           <>
-            {money.short(sum(days))} en total. {plural(withSpending, 'día con gasto', 'días con gasto')} y {passed - withSpending} sin gasto.<OneMonth {...props} />
+            {money.short(sum(days))} {tr('en total.', 'in total.')} {plural(withSpending, tr('día con gasto', 'day with spending'), tr('días con gasto', 'days with spending'))} {tr('y', 'and')} {passed - withSpending} {tr('sin gasto', 'without')}.<OneMonth {...props} />
           </>
         }
       >
-        {place ? `${place} en ` : 'Gastos de '}{longMonth(month)}, día a día
+        {place ? `${place} ${tr('en', 'in')} ` : tr('Gastos de ', 'Spending in ')}{longMonth(month)}{tr(', día a día', ', day by day')}
       </Title>
       <div className="controls">
         <Trail view={view} model={model} />
@@ -655,7 +663,7 @@ function Calendar(props: SectionProps) {
           chart={
             <div className="calendar">
               {WEEK_LETTERS.map((letter, index) => (
-                <span key={letter} className="weekday" aria-label={WEEK[index]}>
+                <span key={index} className="weekday" aria-label={WEEK[index]}>
                   {letter}
                 </span>
               ))}
@@ -682,18 +690,18 @@ function Calendar(props: SectionProps) {
               })}
             </div>
           }
-          head={['Día', 'Gasto']}
+          head={[tr('Día', 'Day'), tr('Gasto', 'Spending')]}
           rows={days.slice(0, passed).map((amount, index) => [String(index + 1), amount === 0 ? money.full(0) : <Cell level={all} scope={dayOf(index)}>{money.full(amount)}</Cell>])}
         >
-          <p className="muted">Cuanto más intenso, más gasto. Pulsa un día para ver sus gastos.</p>
+          <p className="muted">{tr('Cuanto más intenso, más gasto. Pulsa un día para ver sus gastos.', 'The stronger the colour, the more you spent. Select a day to see its spending.')}</p>
         </ChartOrTable>
         {top.length > 0 && (
           <div>
-            <h2>Los días de más gasto</h2>
+            <h2>{tr('Los días de más gasto', 'Days with the most spending')}</h2>
             <Rows
               view={view}
               items={top.map(({ amount, index }) => ({
-                id: String(index), name: `${capital(WEEK[(start + index) % 7]!)} ${longDate(dayOf(index).from).replace(/ de \d+$/, '')}`,
+                id: String(index), name: `${capital(WEEK[(start + index) % 7]!)} ${longDate(dayOf(index).from).replace(/( de)? \d+$/, '')}`,
                 amount, color: 'var(--data)', value: money.short(amount), level: all, scope: dayOf(index),
               }))}
             />
@@ -722,20 +730,20 @@ function Plan(props: SectionProps) {
         note={
           <>
             {all.length === 0
-              ? `YNAB no tiene nada asignado en ${longMonth(month)}.`
-              : `En ${longMonth(month)}: ${money.short(sum(all.map((row) => row.assigned)))} asignados y ${money.short(sum(all.map((row) => row.spent)))} gastados.${
-                  missing > 0 ? ` Faltan ${money.short(missing)} para cubrir las excedidas.` : ''
+              ? tr(`YNAB no tiene nada asignado en ${longMonth(month)}.`, `YNAB has nothing assigned in ${longMonth(month)}.`)
+              : `${tr('En', 'In')} ${longMonth(month)}: ${money.short(sum(all.map((row) => row.assigned)))} ${tr('asignados y', 'assigned and')} ${money.short(sum(all.map((row) => row.spent)))} ${tr('gastados', 'spent')}.${
+                  missing > 0 ? tr(` Faltan ${money.short(missing)} para cubrir las excedidas.`, ` ${money.short(missing)} more would cover the overspent ones.`) : ''
                 }`}
-            {view.xa.length > 0 && ' El filtro de cuentas no afecta al plan.'}
+            {view.xa.length > 0 && tr(' El filtro de cuentas no afecta al plan.', ' The account filter does not affect the plan.')}
             <OneMonth {...props} />
           </>
         }
       >
         {all.length === 0
-          ? 'Sin datos del plan'
+          ? tr('Sin datos del plan', 'No plan data')
           : exceeded.length === 0
-            ? 'Ninguna categoría excedida'
-            : plural(exceeded.length, 'categoría excedida', 'categorías excedidas')}
+            ? tr('Ninguna categoría excedida', 'No overspent categories')
+            : plural(exceeded.length, tr('categoría excedida', 'overspent category'), tr('categorías excedidas', 'overspent categories'))}
       </Title>
       <div className="controls">
         <Trail view={view} model={model} />
@@ -747,23 +755,23 @@ function Plan(props: SectionProps) {
           chart={
             <div className="cards">
               {exceeded.length > 0 && (
-                <Card title="Excedidas" note="Su disponible está en negativo.">
+                <Card title={tr('Excedidas', 'Overspent')} note={tr('Su disponible está en negativo.', 'Their available amount is negative.')}>
                   <PlanRows rows={exceeded} {...props} />
                 </Card>
               )}
               {rest.length > 0 && (
-                <Card title="Con saldo" note="De mayor a menor gasto.">
+                <Card title={tr('Con saldo', 'With money left')} note={tr('De mayor a menor gasto.', 'From most to least spending.')}>
                   <PlanRows rows={rest} {...props} />
                 </Card>
               )}
             </div>
           }
-          head={['Categoría', 'Asignado', 'Gastado', 'Disponible']}
+          head={[tr('Categoría', 'Category'), tr('Asignado', 'Assigned'), tr('Gastado', 'Spent'), tr('Disponible', 'Available')]}
           rows={all.map((row) => [
             <Cell level={{ kind: 'plan', id: row.categoryId }} scope={wholeMonths(month)}>{row.categoryName}</Cell>, money.full(row.assigned), money.full(row.spent), money.full(row.available),
           ])}
         >
-          <p className="muted">El disponible incluye lo que quedó de meses anteriores, como en YNAB.</p>
+          <p className="muted">{tr('El disponible incluye lo que quedó de meses anteriores, como en YNAB.', 'Available includes what was left from earlier months, as in YNAB.')}</p>
         </ChartOrTable>
       )}
     </>
@@ -776,12 +784,12 @@ const PlanRows = ({ rows, view, money, month }: SectionProps & { rows: PlanRow[]
     items={rows.map((row) => ({
       id: row.categoryId,
       name: row.categoryName,
-      note: `${money.short(row.spent)} de ${money.short(row.assigned)} asignados`,
+      note: tr(`${money.short(row.spent)} de ${money.short(row.assigned)} asignados`, `${money.short(row.spent)} of ${money.short(row.assigned)} assigned`),
       amount: row.available < 0 ? 1 : usedShare(row),
       color: row.available < 0 ? 'var(--bad)' : 'var(--data)',
       level: { kind: 'plan', id: row.categoryId },
       scope: wholeMonths(month),
-      value: row.available < 0 ? <b className="bad">Excedida {money.short(0 - row.available)}</b> : <>Quedan {money.short(row.available)}</>,
+      value: row.available < 0 ? <b className="bad">{tr('Excedida', 'Overspent')} {money.short(0 - row.available)}</b> : tr(`Quedan ${money.short(row.available)}`, `${money.short(row.available)} left`),
     }))}
   />
 );

@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent } from 'react';
 
 import type { Settings } from '../../server/settings.ts';
+import { tr } from '../../server/language.ts';
 import { averageChange, followedCategories, planCategories, progressOf, sum } from '../calc.ts';
 import type { Model, Step } from '../calc.ts';
 import type { Level } from '../detail.ts';
@@ -59,7 +60,7 @@ export function Progreso(props: SectionProps & { onSave: (settings: Settings) =>
     const next = [...marked];
     setFollow(next);
     const reason = await onSave({ ...model.settings, follow: next });
-    setProblem(reason && `No se ha podido guardar: ${reason}`);
+    setProblem(reason && `${tr('No se ha podido guardar', 'Could not save')}: ${reason}`);
   }
 
   const month = months.at(-1)!;
@@ -71,47 +72,47 @@ export function Progreso(props: SectionProps & { onSave: (settings: Settings) =>
       <Title
         note={
           list.length === 0 ? (
-            'Elige qué categorías quieres seguir.'
+            tr('Elige qué categorías quieres seguir.', 'Choose which categories you want to follow.')
           ) : (
             <>
-              Tienes {money.short(available)} disponibles en {plural(list.length, 'categoría', 'categorías')}.
-              {monthsIn(period).length < months.length && ` Con menos de ${FEWEST} meses elegidos se enseñan ${months.length}, para que se vea la evolución.`}
-              {(view.xa.length > 0 || view.xc.length > 0) && ' Los filtros no afectan al disponible.'}
+              {tr('Tienes', 'You have')} {money.short(available)} {tr('disponibles en', 'available in')} {plural(list.length, tr('categoría', 'category'), tr('categorías', 'categories'))}.
+              {monthsIn(period).length < months.length && tr(` Con menos de ${FEWEST} meses elegidos se enseñan ${months.length}, para que se vea la evolución.`, ` With fewer than ${FEWEST} months chosen, ${months.length} are shown so you can see the trend.`)}
+              {(view.xa.length > 0 || view.xc.length > 0) && tr(' Los filtros no afectan al disponible.', ' Filters do not affect what is available.')}
             </>
           )
         }
       >
         {list.length === 0
-          ? 'Todavía no hay categorías con disponible'
+          ? tr('Todavía no hay categorías con disponible', 'No categories with money available yet')
           : isSame(change)
-            ? `Igual que al empezar ${monthName(month)}`
-            : `${change > 0 ? 'Han subido' : 'Han bajado'} ${money.short(Math.abs(change))} en ${monthName(month)}`}
+            ? `${tr('Igual que al empezar', 'Same as at the start of')} ${monthName(month)}`
+            : `${change > 0 ? tr('Han subido', 'Up') : tr('Han bajado', 'Down')} ${money.short(Math.abs(change))} ${tr('en', 'in')} ${monthName(month)}`}
       </Title>
       <div className="controls">
         <div className="choices">
           <Segmented
-            label="Mostrar"
-            options={[{ value: '', text: 'Mes a mes' }, { value: 'total', text: 'Total' }]}
+            label={tr('Mostrar', 'Show')}
+            options={[{ value: '', text: tr('Mes a mes', 'Month by month') }, { value: 'total', text: 'Total' }]}
             value={asTotal ? 'total' : ''}
             onChange={(v) => go({ v })}
           />
           <PickMenu
-            title="Elegir categorías"
-            noun="categoría"
+            title={tr('Elegir categorías', 'Choose categories')}
+            noun={tr('categoría', 'category')}
             searchable
             parts={pickable}
             marked={new Set(followed)}
-            note="Se guardan para todos tus dispositivos."
-            whenNone="Sin ninguna, salen las cuatro con más disponible"
+            note={tr('Se guardan para todos tus dispositivos.', 'They are saved for all your devices.')}
+            whenNone={tr('Sin ninguna, salen las cuatro con más disponible', 'With none, the four with the most available are shown')}
             onDone={choose}
           />
         </div>
       </div>
       {problem && <p className="bad" role="alert">{problem}</p>}
       <p className="muted chart-note">
-        {asTotal ? 'Cada barra es lo disponible al acabar el mes.' : 'Cada escalón sube o baja desde donde quedó el mes anterior.'} Pulsa un mes para ver por qué cambió.
-        {month === model.current && ' El rayado es el mes en curso.'}
-        {months.length > FIT && ' Si no caben todos los meses, desliza hacia los lados.'}
+        {asTotal ? tr('Cada barra es lo disponible al acabar el mes.', 'Each bar is what was available at the end of the month.') : tr('Cada escalón sube o baja desde donde quedó el mes anterior.', 'Each step goes up or down from where the month before ended.')} {tr('Pulsa un mes para ver por qué cambió.', 'Select a month to see why it changed.')}
+        {month === model.current && tr(' El rayado es el mes en curso.', ' The striped one is the current month.')}
+        {months.length > FIT && tr(' Si no caben todos los meses, desliza hacia los lados.', ' If the months do not all fit, swipe sideways.')}
       </p>
       <div className="progress">
         {list.map((item) => <Category key={item.id} {...item} asTotal={asTotal} model={model} view={view} money={money} />)}
@@ -146,11 +147,11 @@ function Category({ id, name, steps, asTotal, model, view, money }: { id: string
       <b className="amount">{money.short(last.available)}</b>
       <p>
         <span className={tone(last.change)}>
-          {money.signed(last.change)} en {monthName(last.month)}
+          {money.signed(last.change)} {tr('en', 'in')} {monthName(last.month)}
         </span>{' '}
         <span className="muted">
-          · {money.signed(grown)} en {plural(steps.length, 'mes', 'meses')}
-          {mean !== null && ` · media ${money.signed(mean)} al mes`}
+          · {money.signed(grown)} {tr('en', 'in')} {plural(steps.length, tr('mes', 'month'), tr('meses', 'months'))}
+          {mean !== null && tr(` · media ${money.signed(mean)} al mes`, ` · average ${money.signed(mean)} a month`)}
         </span>
       </p>
       <div ref={box} className="stairs-box" {...pointer}>
@@ -169,7 +170,7 @@ function Category({ id, name, steps, asTotal, model, view, money }: { id: string
                 type="button"
                 className={spot?.index === index ? 'seen' : undefined}
                 aria-expanded={isOpen(view, [level], scope)}
-                aria-label={`${longMonth(step.month)}: ${money.short(step.available)} disponibles, cambio ${money.signed(step.change)}`}
+                aria-label={`${longMonth(step.month)}: ${money.short(step.available)} ${tr('disponibles, cambio', 'available, change')} ${money.signed(step.change)}`}
                 onClick={() => {
                   hide();
                   openDetail([level], scope);
@@ -281,15 +282,15 @@ function Hint({ step, spot: { center, half, side }, ongoing, money }: { step: St
   const left = side === 'above' ? `clamp(0px, ${center}px - 6.5rem, 100% - 13rem)` : side === 'right' ? center + half + 6 : `calc(${center - half - 6}px - 13rem)`;
   return (
     <div className={`hint tooltip ${side === 'above' ? 'above' : ''}`} style={{ left }} aria-hidden="true">
-      <p>{longMonth(step.month)}{ongoing && ', en curso'}</p>
+      <p>{longMonth(step.month)}{ongoing && tr(', en curso', ', in progress')}</p>
       <dl>
-        <dt>{step.assigned < 0 ? 'Quitado' : 'Asignado'}</dt>
+        <dt>{step.assigned < 0 ? tr('Quitado', 'Taken out') : tr('Asignado', 'Assigned')}</dt>
         <dd>{money.signed(step.assigned)}</dd>
-        <dt>{step.spent < 0 ? 'Entrado' : 'Gastado'}</dt>
+        <dt>{step.spent < 0 ? tr('Entrado', 'Came in') : tr('Gastado', 'Spent')}</dt>
         <dd>{money.signed(0 - step.spent)}</dd>
-        <dt>Cambio del mes</dt>
+        <dt>{tr('Cambio del mes', 'Change this month')}</dt>
         <dd className={tone(step.change)}>{money.signed(step.change)}</dd>
-        <dt>Total disponible</dt>
+        <dt>{tr('Total disponible', 'Total available')}</dt>
         <dd>{money.short(step.available)}</dd>
       </dl>
     </div>

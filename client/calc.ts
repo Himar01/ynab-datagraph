@@ -5,6 +5,7 @@ import type { AccountData, Dataset, Upcoming } from '../server/dataset.ts';
 import type { Changes } from '../server/changes.ts';
 import type { Movement } from '../server/movements.ts';
 import type { Settings } from '../server/settings.ts';
+import { LOCALE, tr } from '../server/language.ts';
 import { addMonths, daysInMonth, monthOf, monthsBetween, wholeMonths } from './period.ts';
 import type { Period } from './period.ts';
 
@@ -167,7 +168,7 @@ export function openDataset(data: Dataset, settings: Settings = NO_SETTINGS): Mo
   };
 }
 
-const byName = (a: { name: string }, b: { name: string }): number => a.name.localeCompare(b.name, 'es');
+const byName = (a: { name: string }, b: { name: string }): number => a.name.localeCompare(b.name, LOCALE);
 
 // «C - Gastos recurrentes - Suscripciones» se muestra como «Suscripciones» (INT-11).
 export function withShortNames(groups: { id: string; name: string }[]): Group[] {
@@ -183,7 +184,7 @@ export function withShortNames(groups: { id: string; name: string }[]): Group[] 
 }
 
 export const className = (model: Model, id: string): string =>
-  id === NONE ? 'Sin clase' : (model.settings.classNames[id] ?? `Clase ${id}`);
+  id === NONE ? tr('Sin clase', 'No class') : (model.settings.classNames[id] ?? tr(`Clase ${id}`, `Class ${id}`));
 
 export interface ClassPart<T> {
   id: string;
@@ -201,8 +202,8 @@ export function byClass<T>(model: Model, items: T[], groupIdOf: (item: T) => str
     parts.set(id, [...(parts.get(id) ?? []), item]);
   }
   return [...parts]
-    .sort(([a], [b]) => Number(a === NONE) - Number(b === NONE) || a.localeCompare(b, 'es'))
-    .map(([id, own]) => ({ id, name: id === OTHER ? 'El resto' : className(model, id), items: own }));
+    .sort(([a], [b]) => Number(a === NONE) - Number(b === NONE) || a.localeCompare(b, LOCALE))
+    .map(([id, own]) => ({ id, name: id === OTHER ? tr('El resto', 'The rest') : className(model, id), items: own }));
 }
 
 const hasClasses = (model: Model): boolean => [...model.classIds.values()].some((id) => id !== NONE);
@@ -386,7 +387,7 @@ export function breakdown(
     const row = values.get(id);
     return row === undefined
       ? []
-      : [{ id, name: id === OTHER ? 'Otros' : nameOf(model, by, id), color: colors.get(id) ?? null, values: row, total: sum(row) }];
+      : [{ id, name: id === OTHER ? tr('Otros', 'Other') : nameOf(model, by, id), color: colors.get(id) ?? null, values: row, total: sum(row) }];
   });
   series.sort((a, b) => Number(a.id === OTHER) - Number(b.id === OTHER) || b.total - a.total);
   return { series, until, rest: others.size, empty: page === 0 ? ranking(model, path, by).length - ids.length - apart.length : 0 };
@@ -400,7 +401,7 @@ export function nameOf(model: Model, by: By, id: string): string {
       : by === 'category'
         ? model.categories.find((category) => category.id === id)?.name
         : model.payees.get(id);
-  return name ?? 'Ya no existe';
+  return name ?? tr('Ya no existe', 'No longer exists');
 }
 
 export const ROOT: Path = { group: '', category: '', payee: '' };
@@ -545,7 +546,7 @@ export type PlanCategory = Pick<PlanRow, 'categoryId' | 'categoryName' | 'groupI
 
 export const planCategories = (model: Model): PlanCategory[] =>
   [...new Map(model.plan.map((row) => [row.categoryId, row])).values()].sort(
-    (a, b) => a.groupName.localeCompare(b.groupName, 'es') || a.categoryName.localeCompare(b.categoryName, 'es'),
+    (a, b) => a.groupName.localeCompare(b.groupName, LOCALE) || a.categoryName.localeCompare(b.categoryName, LOCALE),
   );
 
 const FOLLOWED = 4;
@@ -622,12 +623,12 @@ export function moneyPath(model: Model, inside: Flow[]): MoneyPath {
     ...parts.flatMap((part) => part.items.map((group) => ({ ...group, klass: part.name, ...(hasStep(part) && { classId: part.id }) }))),
     ...withClass(model, spent.filter(isAside), (group) => group.amount),
   ];
-  const from: Stream[] = income > 0 ? [{ id: 'income', name: 'Ingresos', amount: income }] : [];
-  if (returned.length > 0) from.push({ id: 'returned', name: 'Devoluciones', amount: sum(returned.map((group) => group.amount)) });
+  const from: Stream[] = income > 0 ? [{ id: 'income', name: tr('Ingresos', 'Income'), amount: income }] : [];
+  if (returned.length > 0) from.push({ id: 'returned', name: tr('Devoluciones', 'Refunds'), amount: sum(returned.map((group) => group.amount)) });
   const left = sum(from.map((item) => item.amount)) - sum(to.map((item) => item.amount)) + Math.min(0, income);
-  if (left > 0) to.push({ id: 'left', name: 'Queda sin gastar', amount: left });
-  if (left < 0) from.push({ id: 'before', name: 'De lo que ya tenías', amount: 0 - left });
-  if (income < 0) to.push({ id: 'income', name: 'Ingresos corregidos', amount: 0 - income });
+  if (left > 0) to.push({ id: 'left', name: tr('Queda sin gastar', 'Left unspent'), amount: left });
+  if (left < 0) from.push({ id: 'before', name: tr('De lo que ya tenías', 'From what you already had'), amount: 0 - left });
+  if (income < 0) to.push({ id: 'income', name: tr('Ingresos corregidos', 'Corrected income'), amount: 0 - income });
   return { from, classes, to, total: sum(to.map((item) => item.amount)) };
 }
 
@@ -767,7 +768,7 @@ export function searchFlows<T extends Line>(flows: T[], query: string): T[] {
   const words = plain(query).split(/\s+/).filter(Boolean);
   if (words.length === 0) return flows;
   return flows.filter((flow) => {
-    const text = plain([flow.payeeName, flow.isIncome ? 'Ingreso' : flow.categoryName, flow.accountName, flow.memo ?? ''].join(' '));
+    const text = plain([flow.payeeName, flow.isIncome ? tr('Ingreso', 'Income') : flow.categoryName, flow.accountName, flow.memo ?? ''].join(' '));
     return words.every((word) => text.includes(word));
   });
 }
@@ -775,7 +776,7 @@ export function searchFlows<T extends Line>(flows: T[], query: string): T[] {
 export const ORDERS = ['date', 'payee', 'category', 'account', 'amount'] as const;
 export type Order = (typeof ORDERS)[number];
 
-export const categoryOf = (flow: Line): string => (flow.isIncome ? 'Ingreso' : flow.categoryName);
+export const categoryOf = (flow: Line): string => (flow.isIncome ? tr('Ingreso', 'Income') : flow.categoryName);
 // Los emojis del principio no cuentan al ordenar.
 const letters = (text: string): string => text.replace(/^[^\p{L}\p{N}]+/u, '');
 
@@ -783,9 +784,9 @@ const letters = (text: string): string => text.replace(/^[^\p{L}\p{N}]+/u, '');
 export function sortFlows<T extends Line>(flows: T[], order: Order, down: boolean): T[] {
   const compare: Record<Order, (a: Line, b: Line) => number> = {
     date: (a, b) => a.date.localeCompare(b.date),
-    payee: (a, b) => letters(a.payeeName).localeCompare(letters(b.payeeName), 'es'),
-    category: (a, b) => letters(categoryOf(a)).localeCompare(letters(categoryOf(b)), 'es'),
-    account: (a, b) => letters(a.accountName).localeCompare(letters(b.accountName), 'es'),
+    payee: (a, b) => letters(a.payeeName).localeCompare(letters(b.payeeName), LOCALE),
+    category: (a, b) => letters(categoryOf(a)).localeCompare(letters(categoryOf(b)), LOCALE),
+    account: (a, b) => letters(a.accountName).localeCompare(letters(b.accountName), LOCALE),
     amount: (a, b) => signed(a) - signed(b),
   };
   return [...flows].sort((a, b) => (down ? -1 : 1) * compare[order](a, b) || b.date.localeCompare(a.date));
@@ -804,7 +805,7 @@ export interface FlowGroup {
 export function groupFlows(flows: Flow[], by: Exclude<GroupBy, ''>): FlowGroup[] {
   const key: Record<Exclude<GroupBy, ''>, (flow: Flow) => [string, string]> = {
     month: (flow) => [flow.month, flow.month],
-    category: (flow) => (flow.isIncome ? ['income', 'Ingreso'] : [flow.categoryId, flow.categoryName]),
+    category: (flow) => (flow.isIncome ? ['income', tr('Ingreso', 'Income')] : [flow.categoryId, flow.categoryName]),
     payee: (flow) => [flow.payeeId, flow.payeeName],
     account: (flow) => [flow.accountId, flow.accountName],
   };
@@ -829,7 +830,7 @@ export interface FieldChange {
 }
 
 const FIELDS = [
-  ['date', 'Fecha'], ['amount', 'Importe'], ['payee', 'Beneficiario'], ['category', 'Categoría'], ['account', 'Cuenta'], ['memo', 'Nota'],
+  ['date', tr('Fecha', 'Date')], ['amount', tr('Importe', 'Amount')], ['payee', tr('Beneficiario', 'Payee')], ['category', tr('Categoría', 'Category')], ['account', tr('Cuenta', 'Account')], ['memo', tr('Nota', 'Memo')],
 ] as const;
 
 // Unos cuantos cambios como ejemplo, con alguno de cada clase, y cuántos quedan sin enseñar (ACT-10).

@@ -1,5 +1,7 @@
 // El mosaico, el anillo y el paso de un nivel a otro (GAS-8, INT-36, INT-37).
 
+import './spanish.ts';
+
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 

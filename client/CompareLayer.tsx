@@ -3,6 +3,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 
+import { tr } from '../server/language.ts';
+
 import { isComparable, nearest } from './compare.ts';
 import type { Comparable } from './compare.ts';
 import { hasMouse } from './theme.ts';
@@ -181,7 +183,7 @@ export function CompareLayer({ chart, compare, drag: { from, to, touch } }: { ch
           <small className={reading.beside ? reading.tone : ''}>{reading.below}</small>
         </div>
       ) : (
-        touch && <div ref={tag} className="diff ask">Arrastra para comparar</div>
+        touch && <div ref={tag} className="diff ask">{tr('Arrastra para comparar', 'Drag to compare')}</div>
       )}
     </>
   );
@@ -189,4 +191,4 @@ export function CompareLayer({ chart, compare, drag: { from, to, touch } }: { ch
 
 // Dice que se puede arrastrar. Con una sola fecha no hay nada que comparar.
 export const CompareHint = ({ compare, byDay = false }: { compare: Comparable; byDay?: boolean }) =>
-  isComparable(compare) ? <>{hasMouse() ? `Arrastra de un ${byDay ? 'día' : 'mes'} a otro para comparar.` : 'Mantén el dedo y arrastra para comparar.'}</> : null;
+  isComparable(compare) ? <>{hasMouse() ? tr(`Arrastra de un ${byDay ? 'día' : 'mes'} a otro para comparar.`, `Drag from one ${byDay ? 'day' : 'month'} to another to compare.`) : tr('Mantén el dedo y arrastra para comparar.', 'Press, hold and drag to compare.')}</> : null;

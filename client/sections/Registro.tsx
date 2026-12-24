@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 
 import type { Movement } from '../../server/movements.ts';
+import { tr } from '../../server/language.ts';
 import { getRegister } from '../api.ts';
 import type { OverviewResponse } from '../api.ts';
 import { searchFlows, signed, sum } from '../calc.ts';
@@ -37,9 +38,9 @@ export function Registro({ overview, context }: { overview: OverviewResponse; co
 
   return (
     <>
-      <h1>Movimientos</h1>
-      <p className="muted lead-small">Cada cuenta como en YNAB, con sus traspasos y su saldo inicial. Sirve para comprobar que los datos coinciden.</p>
-      <div className="accounts" role="group" aria-label="Cuenta">
+      <h1>{tr('Movimientos', 'Transactions')}</h1>
+      <p className="muted lead-small">{tr('Cada cuenta como en YNAB, con sus traspasos y su saldo inicial. Sirve para comprobar que los datos coinciden.', 'Each account as in YNAB, with its transfers and starting balance. Use it to check that the data matches.')}</p>
+      <div className="accounts" role="group" aria-label={tr('Cuenta', 'Account')}>
         {accounts
           .filter((account) => !account.closed || showClosed || account.id === chosen?.id)
           .map((account) => {
@@ -48,14 +49,14 @@ export function Registro({ overview, context }: { overview: OverviewResponse; co
               <button key={account.id} type="button" aria-pressed={account.id === chosen?.id} onClick={() => go({ a: account.id })}>
                 <span>{account.name}</span>
                 <strong>{money.full(account.balance)}</strong>
-                <small className={gap === 0 ? 'good' : 'bad'}>{gap === 0 ? '✓ Coincide con YNAB' : `Diferencia de ${money.full(gap)}`}</small>
+                <small className={gap === 0 ? 'good' : 'bad'}>{gap === 0 ? tr('✓ Coincide con YNAB', '✓ Matches YNAB') : `${tr('Diferencia de', 'Difference of')} ${money.full(gap)}`}</small>
               </button>
             );
           })}
       </div>
       {closed > 0 && (
         <button type="button" className="link" onClick={() => setShowClosed(!showClosed)}>
-          {showClosed ? 'Ocultar las cuentas cerradas' : `Ver ${plural(closed, 'cuenta cerrada', 'cuentas cerradas')}`}
+          {showClosed ? tr('Ocultar las cuentas cerradas', 'Hide the closed accounts') : `${tr('Ver', 'Show')} ${plural(closed, tr('cuenta cerrada', 'closed account'), tr('cuentas cerradas', 'closed accounts'))}`}
         </button>
       )}
       <div className="register">
@@ -65,8 +66,8 @@ export function Registro({ overview, context }: { overview: OverviewResponse; co
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Buscar beneficiario, categoría o nota"
-            aria-label="Buscar en los movimientos"
+            placeholder={tr('Buscar beneficiario, categoría o nota', 'Search payee, category or memo')}
+            aria-label={tr('Buscar en los movimientos', 'Search the transactions')}
             maxLength={100}
           />
           <OrderSelect order={order} />
@@ -76,14 +77,14 @@ export function Registro({ overview, context }: { overview: OverviewResponse; co
       {data && (
         <>
           <p className="lead-small" role="status">
-            <b>{plural(found.length, 'movimiento', 'movimientos')}</b>
+            <b>{plural(found.length, tr('movimiento', 'transaction'), tr('movimientos', 'transactions'))}</b>
             {found.length > 0 && (
               <>
                 {' '}
-                que {found.length === 1 ? 'suma' : 'suman'} <b>{money.full(sum(found.map(signed)))}</b>
+                {tr(found.length === 1 ? 'que suma' : 'que suman', 'adding up to')} <b>{money.full(sum(found.map(signed)))}</b>
               </>
             )}{' '}
-            <span className="muted">{complete ? 'desde el principio, el saldo de la cuenta' : ofPeriod(period)}</span>
+            <span className="muted">{complete ? tr('desde el principio, el saldo de la cuenta', 'from the beginning, the account balance') : ofPeriod(period)}</span>
           </p>
           {found.length > 0 && <MovementTable key={chosen?.id} list={sorted} money={money} order={order} years={monthsIn(period).length > 12} without={['account']} />}
         </>

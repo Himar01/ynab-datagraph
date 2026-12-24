@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 
 import type { Changes } from '../server/changes.ts';
+import { LOCALE, tr } from '../server/language.ts';
 import { sampleChanges } from './calc.ts';
 import { monthName } from './format.ts';
 import type { Money } from './format.ts';
@@ -46,7 +47,7 @@ export function Toast({ notice, link, money, onClose }: { notice: Notice | null;
             <b>{notice.text}</b>
             {notice.detail && <small>{notice.detail}</small>}
           </div>
-          <button type="button" className="round" aria-label="Cerrar el aviso" onClick={onClose}>
+          <button type="button" className="round" aria-label={tr('Cerrar el aviso', 'Dismiss')} onClick={onClose}>
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M6 6l12 12M18 6L6 18" />
             </svg>
@@ -54,7 +55,7 @@ export function Toast({ notice, link, money, onClose }: { notice: Notice | null;
           {notice.changes && <Examples changes={notice.changes} money={money} />}
           {notice.history && (
             <a href={link} onClick={onClose}>
-              Ver los cambios <Arrow />
+              {tr('Ver los cambios', 'See the changes')} <Arrow />
             </a>
           )}
         </div>
@@ -69,30 +70,30 @@ function Examples({ changes, money }: { changes: Changes; money: Money }) {
     <ul className="examples">
       {added.map((item) => (
         <li key={item.id}>
-          <small>Nuevo</small> <span>{item.payee}</span> <span className="amount">{money.full(item.amount)}</span>
+          <small>{tr('Nuevo', 'New')}</small> <span>{item.payee}</span> <span className="amount">{money.full(item.amount)}</span>
         </li>
       ))}
       {edited.map(({ before, after }) => (
         <li key={after.id}>
-          <small>Editado</small> <span>{after.payee}</span>{' '}
+          <small>{tr('Editado', 'Edited')}</small> <span>{after.payee}</span>{' '}
           <span className="amount">
-            {before.amount !== after.amount && <><del>{money.full(before.amount)}</del> <span aria-label="ahora">→</span> </>}
+            {before.amount !== after.amount && <><del>{money.full(before.amount)}</del> <span aria-label={tr('ahora', 'now')}>→</span> </>}
             {money.full(after.amount)}
           </span>
         </li>
       ))}
       {removed.map((item) => (
         <li key={item.id}>
-          <small>Borrado</small> <del>{item.payee}</del> <span className="amount">{money.full(item.amount)}</span>
+          <small>{tr('Borrado', 'Deleted')}</small> <del>{item.payee}</del> <span className="amount">{money.full(item.amount)}</span>
         </li>
       ))}
       {assigned.map((item) => (
         <li key={`${item.month} ${item.category}`}>
-          <small>Asignado</small> <span>{item.category} <small>{monthName(item.month)}</small></span>{' '}
-          <span className="amount"><del>{money.short(item.before)}</del> <span aria-label="ahora">→</span> {money.short(item.after)}</span>
+          <small>{tr('Asignado', 'Assigned')}</small> <span>{item.category} <small>{monthName(item.month)}</small></span>{' '}
+          <span className="amount"><del>{money.short(item.before)}</del> <span aria-label={tr('ahora', 'now')}>→</span> {money.short(item.after)}</span>
         </li>
       ))}
-      {rest > 0 && <li><small>Y {rest.toLocaleString('es-ES')} más</small></li>}
+      {rest > 0 && <li><small>{tr(`Y ${rest.toLocaleString(LOCALE)} más`, `And ${rest.toLocaleString(LOCALE)} more`)}</small></li>}
     </ul>
   );
 }

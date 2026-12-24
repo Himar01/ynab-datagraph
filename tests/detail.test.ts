@@ -1,5 +1,7 @@
 // El panel lateral y el progreso por categorías, con números hechos a mano.
 
+import './spanish.ts';
+
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 

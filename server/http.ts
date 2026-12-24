@@ -4,14 +4,17 @@ import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { extname, join, relative, sep } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 
+import { LANGUAGE, tr } from './language.ts';
 import { loadDataset } from './dataset.ts';
 import { VisibleError } from './errors.ts';
 import type { HistoryStore } from './history.ts';
 import { loadRegister } from './movements.ts';
 import { overview } from './queries.ts';
+import type { Overview } from './queries.ts';
 import type { SettingsStore } from './settings.ts';
 import type { SyncService } from './sync.ts';
 import type { YnabAuth } from './ynab/oauth.ts';
+import type { CurrencyFormat } from './ynab/types.ts';
 
 export interface AppParts {
   reader: DatabaseSync;
@@ -20,6 +23,7 @@ export interface AppParts {
   settings: SettingsStore;
   history: HistoryStore;
   allowedHosts: string[];
+  currency?: string | null;
   webDir: string;
   version: string;
 }
@@ -60,8 +64,8 @@ export function createApp(parts: AppParts): Server {
       if (error instanceof VisibleError) {
         sendText(response, 400, error.message);
       } else {
-        console.error('Error al responder:', error);
-        sendText(response, 500, 'Error interno. El detalle está en el registro del contenedor.');
+        console.error(tr('Error al responder:', 'Failed to respond:'), error);
+        sendText(response, 500, tr('Error interno. El detalle está en el registro del contenedor.', 'Internal error. The details are in the container log.'));
       }
     });
   });
@@ -78,21 +82,21 @@ async function handle(
   const saving = request.method === 'PUT' && url.pathname === '/api/settings';
   if (request.method !== 'GET' && !saving) {
     response.setHeader('Allow', 'GET');
-    return sendText(response, 405, 'Esta app solo permite consultar.');
+    return sendText(response, 405, tr('Esta app solo permite consultar.', 'This app is read-only.'));
   }
 
   if (url.pathname === '/healthz') return sendText(response, 200, 'ok');
 
   const host = (request.headers.host ?? '').toLowerCase();
   if (parts.allowedHosts.length > 0 && !parts.allowedHosts.includes(host)) {
-    return sendText(response, 421, 'Dirección no permitida. Revisa ALLOWED_HOSTS.');
+    return sendText(response, 421, tr('Dirección no permitida. Revisa ALLOWED_HOSTS.', 'Address not allowed. Check ALLOWED_HOSTS.'));
   }
 
   if (saving) {
     // Otra página abierta en el mismo navegador no puede cambiar los ajustes.
     const origin = request.headers.origin;
     if (request.headers['content-type'] !== 'application/json' || origin?.toLowerCase().replace(/^https?:\/\//, '') !== host) {
-      return sendText(response, 403, 'Los ajustes solo se cambian desde la propia app.');
+      return sendText(response, 403, tr('Los ajustes solo se cambian desde la propia app.', 'Settings can only be changed from the app itself.'));
     }
     return sendJson(response, parts.settings.save(await readJson(request)));
   }
@@ -104,7 +108,7 @@ async function handle(
         connected: parts.auth?.connected ?? true,
         version: parts.version,
         sync: parts.sync.status(),
-        ...overview(parts.reader),
+        ...withCurrency(overview(parts.reader), parts.currency ?? null),
       });
 
     case '/api/data':
@@ -119,7 +123,7 @@ async function handle(
       const id = url.searchParams.get('id');
       if (id === null) return sendJson(response, parts.history.list());
       const changes = parts.history.read(Number(id));
-      return changes === null ? sendText(response, 404, 'No encontrado.') : sendJson(response, changes);
+      return changes === null ? sendText(response, 404, tr('No encontrado.', 'Not found.')) : sendJson(response, changes);
     }
 
     // Cómo va la actualización. La página lo pregunta mientras espera (ACT-11).
@@ -131,27 +135,31 @@ async function handle(
       return sendJson(response, await parts.sync.sync(url.searchParams.get('full') === '1'));
 
     case '/oauth/start':
-      if (parts.auth === null) return sendText(response, 404, 'No disponible en modo de demostración.');
-      if (parts.auth.connected) return sendText(response, 409, 'La app ya está conectada a YNAB.');
+      if (parts.auth === null) return sendText(response, 404, tr('No disponible en modo de demostración.', 'Not available in demo mode.'));
+      if (parts.auth.connected) return sendText(response, 409, tr('La app ya está conectada a YNAB.', 'The app is already connected to YNAB.'));
       return redirect(response, parts.auth.startLogin());
 
     case '/oauth/callback': {
-      if (parts.auth === null) return sendText(response, 404, 'No disponible en modo de demostración.');
+      if (parts.auth === null) return sendText(response, 404, tr('No disponible en modo de demostración.', 'Not available in demo mode.'));
       const code = url.searchParams.get('code');
       const state = url.searchParams.get('state');
-      if (code === null || state === null) return sendText(response, 400, 'YNAB no ha concedido el acceso.');
+      if (code === null || state === null) return sendText(response, 400, tr('YNAB no ha concedido el acceso.', 'YNAB did not grant access.'));
       await parts.auth.finishLogin(code, state);
       return redirect(response, '/');
     }
 
     default: {
       const file = files.get(url.pathname === '/' ? '/index.html' : url.pathname);
-      if (file === undefined) return sendText(response, 404, 'No encontrado.');
+      if (file === undefined) return sendText(response, 404, tr('No encontrado.', 'Not found.'));
       response.writeHead(200, { 'Content-Type': file.type });
       response.end(file.content);
     }
   }
 }
+
+// Solo cambia el símbolo: los importes no se convierten (IDI-4).
+const withCurrency = (data: Overview, currency: string | null): Overview =>
+  currency === null ? data : { ...data, currency: { ...data.currency, iso_code: currency } as CurrencyFormat };
 
 const MAX_BODY = 20_000;
 
@@ -160,12 +168,12 @@ async function readJson(request: IncomingMessage): Promise<unknown> {
   request.setEncoding('utf8');
   for await (const chunk of request) {
     text += chunk;
-    if (text.length > MAX_BODY) throw new VisibleError('Los ajustes son demasiado grandes.');
+    if (text.length > MAX_BODY) throw new VisibleError(tr('Los ajustes son demasiado grandes.', 'The settings are too large.'));
   }
   try {
     return JSON.parse(text);
   } catch {
-    throw new VisibleError('Los ajustes no tienen el formato esperado.');
+    throw new VisibleError(tr('Los ajustes no tienen el formato esperado.', 'The settings do not have the expected format.'));
   }
 }
 
@@ -196,6 +204,9 @@ function loadStaticFiles(root: string): Map<string, StaticFile> {
     }
   };
   visit(root);
+  // La página dice en qué idioma va: de ahí lo toma el navegador (IDI-1).
+  const page = files.get('/index.html');
+  if (page) page.content = Buffer.from(page.content.toString('utf8').replace('<html lang="en">', `<html lang="${LANGUAGE}">`));
   return files;
 }
 

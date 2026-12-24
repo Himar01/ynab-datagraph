@@ -1,5 +1,7 @@
 // Cálculos de las etapas 2.2 a 2.4, con números hechos a mano.
 
+import './spanish.ts';
+
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 

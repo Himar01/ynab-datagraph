@@ -4,6 +4,8 @@
 import { Fragment, useLayoutEffect, useMemo, useRef } from 'react';
 import type { CSSProperties } from 'react';
 
+import { tr } from '../server/language.ts';
+
 import { shareOf, sum } from './calc.ts';
 import { percent } from './format.ts';
 import type { Money } from './format.ts';
@@ -126,12 +128,12 @@ export function Mosaic({ label, sets, view, marked, money }: {
                   type="button"
                   className="open"
                   aria-expanded={isOpen(view, [level])}
-                  aria-label={`${isOthers(id) && within ? `${name} de ${within[1]}` : name}, ${money.short(amount)}, ${share}`}
+                  aria-label={`${isOthers(id) && within ? tr(`${name} de ${within[1]}`, `${name} in ${within[1]}`) : name}, ${money.short(amount)}, ${share}`}
                   onClick={() => openDetail([level])}
                 />
                 <Words text={text} />
                 {arrow && (
-                  <button type="button" className="enter" aria-label={`Entrar en ${name}`} onClick={() => go(into!)}>
+                  <button type="button" className="enter" aria-label={tr(`Entrar en ${name}`, `Go into ${name}`)} onClick={() => go(into!)}>
                     <i><Arrow /></i>
                   </button>
                 )}
@@ -143,9 +145,9 @@ export function Mosaic({ label, sets, view, marked, money }: {
           box={box}
           linesOf={(id) => {
             const tile = tiles.find((item) => item.id === id);
-            if (tile) return { title: tile.name, rows: [['Gasto', `${money.full(tile.amount)} · ${tile.share}`], ...(tile.within ? [tile.within] : [])] };
+            if (tile) return { title: tile.name, rows: [[tr('Gasto', 'Spent'), `${money.full(tile.amount)} · ${tile.share}`], ...(tile.within ? [tile.within] : [])] };
             const frame = frames.find((item) => id === frameOf(item.id) || id === titleOf(item.id));
-            return frame ? { title: frame.name, rows: frame.text ? [['Gasto', frame.text]] : [] } : null;
+            return frame ? { title: frame.name, rows: frame.text ? [[tr('Gasto', 'Spent'), frame.text]] : [] } : null;
           }}
         />
       </div>
@@ -169,7 +171,7 @@ const Title = ({ set, title: { lines, arrow, amount, size, height } }: { set: Fr
   );
   const style = { ...placeOf({ ...set.box, height }), fontSize: size };
   return set.into ? (
-    <button type="button" data-part={titleOf(set.id)} className="set-title" style={style} aria-label={`Entrar en ${set.name}`} onClick={() => go(set.into!)}>{content}</button>
+    <button type="button" data-part={titleOf(set.id)} className="set-title" style={style} aria-label={tr(`Entrar en ${set.name}`, `Go into ${set.name}`)} onClick={() => go(set.into!)}>{content}</button>
   ) : (
     <div data-part={titleOf(set.id)} className="set-title" style={style}>{content}</div>
   );

@@ -1,6 +1,7 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { tr } from './language.ts';
 import { loadConfig } from './config.ts';
 import { openReader, openWriter } from './db.ts';
 import { DemoSource } from './demo.ts';
@@ -44,15 +45,15 @@ if (demo) {
 } else {
   // Cada hora se mira la fecha de la última descarga completa. Solo se pide algo a YNAB si han pasado 7 días (ACT-9).
   setInterval(() => {
-    sync.reviewIfDue().catch((error: unknown) => console.error('Error en la revisión semanal:', error));
+    sync.reviewIfDue().catch((error: unknown) => console.error(tr('Error en la revisión semanal:', 'Weekly review failed:'), error));
   }, HOUR_MS).unref();
 }
 
 const version = readVersion() ?? testVersion(process.env.ULTIMA_ENTREGA);
-const server = createApp({ reader, sync, auth, settings, history, allowedHosts: config.allowedHosts, webDir: config.webDir, version });
+const server = createApp({ reader, sync, auth, settings, history, allowedHosts: config.allowedHosts, currency: config.currency, webDir: config.webDir, version });
 server.listen(config.port, config.host, () => {
   console.log(`YNAB Datagraph ${version}`);
-  console.log(`Escuchando en http://${config.host}:${config.port} (${config.ynab === null ? 'datos ficticios' : 'YNAB'})`);
+  console.log(`${tr('Escuchando en', 'Listening on')} http://${config.host}:${config.port} (${config.ynab === null ? tr('datos ficticios', 'sample data') : 'YNAB'})`);
 });
 
 // Sin esta comprobación, SQLite solo diría «unable to open database file».
@@ -63,8 +64,8 @@ function checkDataDir(folder: string): void {
     writeFileSync(probe, '');
     rmSync(probe);
   } catch (error) {
-    console.error(`No se puede escribir en la carpeta de datos (${folder}): ${(error as Error).message}`);
-    console.error('En Docker, la carpeta data del servidor debe pertenecer al usuario 1000: sudo chown -R 1000:1000 data');
+    console.error(tr(`No se puede escribir en la carpeta de datos (${folder}): ${(error as Error).message}`, `Cannot write to the data folder (${folder}): ${(error as Error).message}`));
+    console.error(tr('En Docker, la carpeta data del servidor debe pertenecer al usuario 1000: sudo chown -R 1000:1000 data', 'With Docker, the data folder on the server must belong to user 1000: sudo chown -R 1000:1000 data'));
     process.exit(1);
   }
 }

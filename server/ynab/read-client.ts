@@ -1,6 +1,7 @@
 // Único acceso a los datos de YNAB, y solo de lectura.
 // Ninguna función admite método HTTP ni cuerpo, así que desde aquí no se puede modificar nada.
 
+import { tr } from '../language.ts';
 import { VisibleError } from '../errors.ts';
 import type { PlanExport, PlanSummary } from './types.ts';
 
@@ -12,7 +13,7 @@ export class YnabError extends VisibleError {
   readonly status: number;
 
   constructor(status: number, detail: string) {
-    super(`YNAB respondió ${status}: ${detail}`);
+    super(`${tr('YNAB respondió', 'YNAB answered')} ${status}: ${detail}`);
     this.status = status;
   }
 }
@@ -33,7 +34,7 @@ export class YnabReader {
 
   // Sin `knowledge` devuelve el plan completo; con él, solo lo que ha cambiado desde entonces.
   async exportPlan(planId: string, knowledge: number | null): Promise<PlanExport> {
-    if (!UUID.test(planId)) throw new Error('El identificador del plan no es válido');
+    if (!UUID.test(planId)) throw new Error(tr('El identificador del plan no es válido', 'The plan identifier is not valid'));
     const query = knowledge === null ? '' : `?last_knowledge_of_server=${knowledge}`;
     return (await this.#get(`/plans/${planId}${query}`)) as PlanExport;
   }
@@ -56,8 +57,8 @@ export class YnabReader {
 async function errorDetail(response: Response): Promise<string> {
   try {
     const body = (await response.json()) as { error?: { detail?: string } };
-    return body.error?.detail ?? 'sin detalle';
+    return body.error?.detail ?? tr('sin detalle', 'no details');
   } catch {
-    return 'sin detalle';
+    return tr('sin detalle', 'no details');
   }
 }

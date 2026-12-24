@@ -1,5 +1,7 @@
 // Fechas elegidas: rangos por meses y por días, con números hechos a mano.
 
+import './spanish.ts';
+
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 

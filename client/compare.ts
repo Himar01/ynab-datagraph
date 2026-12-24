@@ -1,6 +1,8 @@
 // Comparar dos fechas de un gráfico: qué se compara y qué se dice (INT-32, INT-35).
 // No depende del navegador: se prueba con Node.
 
+import { tr } from '../server/language.ts';
+
 import type { Pace } from './calc.ts';
 import { betweenSlots, percent, plural, shortMonth } from './format.ts';
 import type { Money } from './format.ts';
@@ -36,8 +38,8 @@ export interface Measure {
 }
 
 export const inMoney = (money: Money, good: 1 | -1): Measure => ({ good, step: 1000, share: true, text: money.short });
-export const IN_POINTS: Measure = { good: 1, step: 0.01, share: false, text: (size) => plural(Math.round(size * 100), 'punto', 'puntos') };
-export const IN_DAYS: Measure = { good: 1, step: 1, share: false, text: (size) => plural(size, 'día', 'días') };
+export const IN_POINTS: Measure = { good: 1, step: 0.01, share: false, text: (size) => plural(Math.round(size * 100), tr('punto', 'point'), tr('puntos', 'points')) };
+export const IN_DAYS: Measure = { good: 1, step: 1, share: false, text: (size) => plural(size, tr('día', 'day'), tr('días', 'days')) };
 
 export interface Difference {
   sign: -1 | 0 | 1;
@@ -81,9 +83,9 @@ export function compareSlots(slots: Slot[], values: (number | null)[], measure: 
       const open = [slots[from]!, slots[to]!].find(isOpen);
       return {
         tone: toneOf(sign, measure.good),
-        main: sign === 0 ? 'Igual' : `${ARROWS[sign]} ${measure.text(size)}${measure.share && share !== null ? ` · ${percent(share)}` : ''}`,
+        main: sign === 0 ? tr('Igual', 'No change') : `${ARROWS[sign]} ${measure.text(size)}${measure.share && share !== null ? ` · ${percent(share)}` : ''}`,
         beside: '',
-        below: `${what ? `${what}, ` : ''}${betweenSlots(slots[from]!, slots[to]!)}${open ? ` · ${shortMonth(open.id).split(' ')[0]} sin terminar` : ''}`,
+        below: `${what ? `${what}, ` : ''}${betweenSlots(slots[from]!, slots[to]!)}${open ? tr(` · ${shortMonth(open.id).split(' ')[0]} sin terminar`, ` · ${shortMonth(open.id).split(' ')[0]} not finished`) : ''}`,
       };
     },
   };
@@ -106,8 +108,8 @@ export function comparePace({ current, average }: Pace, month: string, money: Mo
       return {
         tone: known ? toneOf(sign, -1) : '',
         main: money.short(spent),
-        beside: `del ${first + 1} al ${last + 1} de ${month}`,
-        below: !known ? 'Sin meses anteriores con los que comparar' : sign === 0 ? 'Lo habitual en esos días' : `${ARROWS[sign]} ${money.short(size)} ${sign > 0 ? 'más' : 'menos'} de lo habitual`,
+        beside: tr(`del ${first + 1} al ${last + 1} de ${month}`, `from ${first + 1} to ${last + 1} ${month}`),
+        below: !known ? tr('Sin meses anteriores con los que comparar', 'No earlier months to compare with') : sign === 0 ? tr('Lo habitual en esos días', 'Usual for those days') : tr(`${ARROWS[sign]} ${money.short(size)} ${sign > 0 ? 'más' : 'menos'} de lo habitual`, `${ARROWS[sign]} ${money.short(size)} ${sign > 0 ? 'more' : 'less'} than usual`),
       };
     },
   };
