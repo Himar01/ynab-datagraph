@@ -28,6 +28,7 @@ Los pasos son los mismos la primera vez y en cada entrega.
 ## Configuración (`.env`)
 
 - `ALLOWED_HOSTS`: las direcciones con las que abres la app, separadas por comas, sin `http://` y con el puerto si aparece en el navegador. Ejemplo: `192.168.1.50:8080,ynab.midominio.com`.
+- `APP_LANGUAGE`: `es` para verla en español. Sin esta línea sale en inglés.
 - Vacío permite cualquiera, pero solo con `APP_MODE=demo`. Con `ynab` la app no arranca sin ella.
 - Tras cambiar `.env` hay que recrear el contenedor, desde la carpeta de la versión: `docker compose up -d --force-recreate`.
 

@@ -44,6 +44,8 @@ Va en el archivo `.env`, fuera de la carpeta de cada versión. La plantilla es [
 |---|---|---|
 | `APP_MODE` | No | `demo` o `ynab`. Por defecto, `demo` |
 | `ALLOWED_HOSTS` | Con `ynab` | Direcciones con las que se abre la app, separadas por comas y sin `http://`. Ejemplo: `192.168.1.50:8080`. Vacía permite cualquiera, solo en modo `demo` |
+| `APP_LANGUAGE` | No | Idioma: `en` (inglés, si falta) o `es` (español) |
+| `APP_CURRENCY` | No | Moneda con la que se enseñan los importes, como `EUR` o `USD`. Si falta, la del plan de YNAB. Solo cambia el símbolo: no convierte los importes |
 | `TZ` | Recomendada | Zona horaria, para saber qué día es hoy. Ejemplo: `Europe/Madrid` |
 | `YNAB_CLIENT_ID` | Con `ynab` | Identificador de tu aplicación OAuth de YNAB |
 | `YNAB_CLIENT_SECRET` | Con `ynab` | Clave secreta de esa aplicación |
