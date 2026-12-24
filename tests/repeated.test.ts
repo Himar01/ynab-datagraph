@@ -4,12 +4,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { sampleChanges } from '../client/calc.ts';
 import { countChanges } from '../server/changes.ts';
 import type { Changes } from '../server/changes.ts';
 import { openWriter } from '../server/db.ts';
+import { DemoSource } from '../server/demo.ts';
 import { VisibleError } from '../server/errors.ts';
 import { loadRegister } from '../server/movements.ts';
-import { overview } from '../server/queries.ts';
+import { isBalanced, overview } from '../server/queries.ts';
 import { SyncService } from '../server/sync.ts';
 import type { PlanSource } from '../server/sync.ts';
 import type { Payee, PlanExport, Transaction } from '../server/ynab/types.ts';
@@ -266,5 +268,52 @@ test('ACT-11: mientras se descarga todo, el estado dice por qué', async () => {
     await sync.sync();
     assert.deepEqual(seen, [[false, true, null], [true, true, 'matched']]);
     assert.deepEqual([sync.status().running, sync.status().downloading], [false, null]);
+  });
+});
+
+test('ACT-10: el aviso enseña unos pocos cambios, con alguno de cada clase', () => {
+  const item = { id: 'x', date: '2026-12-01', amount: -1_000, payee: 'Tienda', category: '', account: '', memo: '' };
+  const assigned = [{ month: '2026-12', category: 'Comida', before: 0, after: 1_000 }];
+  const sizes = (changes: Partial<Changes>, limit = 4) => {
+    const { rest, ...shown } = sampleChanges({ added: [], edited: [], removed: [], assigned: [], downloaded: 0, ...changes }, limit);
+    return [shown.added.length, shown.edited.length, shown.removed.length, shown.assigned.length, rest];
+  };
+  const many = Array.from({ length: 300 }, () => item);
+  assert.deepEqual(sizes({}), [0, 0, 0, 0, 0]);
+  assert.deepEqual(sizes({ added: [item, item], removed: [item] }), [2, 0, 1, 0, 0]);
+  assert.deepEqual(sizes({ added: many, removed: [item], assigned }), [2, 0, 1, 1, 298]);
+  assert.deepEqual(sizes({ added: many, edited: many.map((one) => ({ before: one, after: one })), removed: many, assigned }), [1, 1, 1, 1, 897]);
+  assert.deepEqual(sizes({ added: many.slice(0, 5) }), [5, 0, 0, 0, 0], 'no se dice «y 1 más»');
+});
+
+test('la demostración arranca con una revisión semanal hecha, y su cuarto turno descarga todo', async () => {
+  const folder = temporaryFolder();
+  const writer = openWriter(folder.path('demo.sqlite'));
+  const demo = new DemoSource(new Date(), 0);
+  const entries: [Changes, boolean][] = [];
+  const sync = new SyncService(writer, demo, (changes, _at, weekly) => entries.push([changes, weekly]), demo.now);
+  await demo.prepare(sync);
+  const { weekly, syncedAt } = sync.status();
+  assert.deepEqual([weekly!.changes.removed, weekly!.at, weekly!.entry], [1, syncedAt, 2]);
+  assert.deepEqual(entries.map(([changes, byItself]) => [changes.downloaded > 0, byItself]), [[true, false], [false, true]]);
+  const reasons = [];
+  for (let turn = 0; turn < 4; turn++) reasons.push((await sync.sync()).reason);
+  assert.deepEqual(reasons, [null, null, null, 'matched']);
+  assert.deepEqual(countChanges(entries.at(-1)![0]), { added: 1, edited: 0, removed: 0, assigned: 0, downloaded: 0 });
+  assert.equal(isBalanced(writer), true);
+  writer.close();
+  folder.remove();
+});
+
+test('ACT-12: el resultado de la revisión semanal sigue ahí aunque después se descargue todo otra vez', async () => {
+  await withYnab([buy('a', -20_000), buy('b', -5_000)], async ({ ynab, sync, clock }) => {
+    clock.now += 7 * DAY;
+    ynab.real = ynab.real.filter((item) => item.id !== 'b');
+    await sync.reviewIfDue();
+    const { weekly } = sync.status();
+    assert.equal(weekly!.changes.removed, 1);
+    clock.now += HOUR;
+    await sync.sync(true);
+    assert.deepEqual(sync.status().weekly, weekly);
   });
 });

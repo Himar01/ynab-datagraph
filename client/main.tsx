@@ -4,11 +4,13 @@ import { createRoot } from 'react-dom/client';
 
 import type { Dataset } from '../server/dataset.ts';
 import type { Settings } from '../server/settings.ts';
-import { getData, getOverview, requestSync, saveSettings } from './api.ts';
+import type { FullReason } from '../server/sync.ts';
+import { getChanges, getData, getOverview, getStatus, requestSync, saveSettings } from './api.ts';
 import type { OverviewResponse } from './api.ts';
 import { applyFilters, inPeriod, openDataset } from './calc.ts';
 import type { Model } from './calc.ts';
-import { agoText, changesText, dateTime, moneyFormat } from './format.ts';
+import { DOWNLOAD_REASONS, agoText, changesText, dateTime, moneyFormat } from './format.ts';
+import { Loading } from './Loading.tsx';
 import { Panel } from './Panel.tsx';
 import { FilterBar, Tabs, pageStart } from './parts.tsx';
 import { monthOf, slotsOf } from './period.ts';
@@ -26,10 +28,16 @@ import { APPEARANCES, setAppearance, useAppearance, useNarrow } from './theme.ts
 import type { Appearance } from './theme.ts';
 import { Toast } from './Toast.tsx';
 import type { Notice } from './Toast.tsx';
+import { useLoaded } from './useLoaded.ts';
 import { linkTo, useView } from './useView.ts';
 
 const CONNECTION_ERROR = 'No se ha podido conectar con la app. Comprueba que sigue en marcha.';
 const HIDE_KEY = 'ocultar-importes';
+const REVIEW_KEY = 'revision-vista';
+// Cada cuánto se pregunta a la app, no a YNAB, cómo va la actualización.
+const ASK_EVERY_MS = 400;
+// Una vez puesto, el recuadro de carga no desaparece antes: sería un parpadeo.
+const LOADING_MIN_MS = 1_200;
 
 // A los movimientos se llega desde los gráficos y desde Ajustes.
 const MENU: Record<Exclude<Section, 'movimientos'>, { name: string; icon: string }> = {
@@ -64,6 +72,7 @@ function App() {
   const [notice, setNotice] = useState<Notice | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [hidden, setHidden] = useHiddenAmounts();
+  const loading = useDownload(busy);
 
   const load = useCallback(async (): Promise<OverviewResponse> => {
     const [nextOverview, { settings: nextSettings, ...nextData }] = await Promise.all([getOverview(), getData()]);
@@ -79,28 +88,44 @@ function App() {
 
   const money = useMemo(() => moneyFormat(overview?.currency ?? null, hidden), [overview?.currency?.iso_code, hidden]);
 
-  // Lo único que pide datos a YNAB (ACT-1).
+  // Lo único de la página que pide datos a YNAB (ACT-1).
   async function refresh() {
     setBusy(true);
-    try {
-      const { error: problem, changes } = await requestSync();
-      if (problem === null && changes === null) {
-        setNotice({ text: overview?.connected ? 'Acabas de actualizar. Espera medio minuto para volver a hacerlo.' : 'La app todavía no está conectada a YNAB.' });
-        return;
-      }
-      await load();
-      setError(null);
-      setNotice(
-        changes === null
-          ? { text: problem!, detail: 'Sigues viendo los datos de la última vez.', failed: true }
-          : { text: changesText(changes), history: Object.values(changes).some((count) => count > 0) },
-      );
-    } catch {
-      setNotice({ text: CONNECTION_ERROR, failed: true });
-    } finally {
-      setBusy(false);
-    }
+    setNotice(null);
+    const result = await update().catch((): Notice => ({ text: CONNECTION_ERROR, failed: true }));
+    await loading.settled();
+    setNotice(result);
+    setBusy(false);
   }
+
+  async function update(): Promise<Notice> {
+    const { error: problem, changes, entry, reason } = await requestSync();
+    if (problem === null && changes === null) {
+      return { text: overview?.connected ? 'Acabas de actualizar. Espera medio minuto para volver a hacerlo.' : 'La app todavía no está conectada a YNAB.' };
+    }
+    // Los ejemplos son un extra: si no llegan, el aviso sale igual.
+    const [examples] = await Promise.all([entry === null || reason === 'first' ? null : getChanges(entry).catch(() => null), load()]);
+    setError(null);
+    if (changes === null) return { text: problem!, detail: 'Sigues viendo los datos de la última vez.', failed: true };
+    const detail = reason === null || reason === 'first' ? undefined : `Se ha descargado todo. ${DOWNLOAD_REASONS[reason]}`;
+    return { text: changesText(changes), detail, changes: examples, history: Object.values(changes).some((count) => count > 0) };
+  }
+
+  // Al volver a una pestaña que se quedó abierta, si el servidor ha hecho la revisión semanal se enseñan los datos nuevos.
+  const syncedAt = overview?.sync.syncedAt ?? null;
+  useEffect(() => {
+    const check = async () => {
+      if (document.hidden || busy || syncedAt === null) return;
+      if ((await getStatus()).syncedAt !== syncedAt) await load();
+    };
+    const onReturn = () => void check().catch(() => {});
+    document.addEventListener('visibilitychange', onReturn);
+    return () => document.removeEventListener('visibilitychange', onReturn);
+  }, [syncedAt, busy, load]);
+
+  const [review, closeReview] = useReview(overview);
+  // El de actualizar va primero. El de la revisión sale al cerrarlo.
+  const shown = notice ?? (busy ? null : review);
 
   async function save(next: Settings): Promise<string | null> {
     try {
@@ -167,9 +192,60 @@ function App() {
         {overview?.sync.syncedAt && model && <Body model={model} overview={overview} money={money} onSave={save} />}
         {version && <footer>YNAB Datagraph {version}</footer>}
       </main>
-      <Toast notice={notice} link={linkTo(view, { ...LOCAL, s: 'ajustes' })} onClose={() => setNotice(null)} />
+      <Toast notice={shown} link={linkTo(view, { ...LOCAL, s: 'ajustes' })} money={money} onClose={() => (notice ? setNotice(null) : closeReview())} />
+      <Loading reason={loading.reason} hasData={syncedAt !== null} />
     </div>
   );
+}
+
+// Mientras se actualiza, por qué se está descargando todo, si es el caso (ACT-11).
+function useDownload(busy: boolean): { reason: FullReason | null; settled: () => Promise<void> } {
+  const [reason, setReason] = useState<FullReason | null>(null);
+  const since = useRef(0);
+  useEffect(() => {
+    if (!busy) return;
+    let current = true;
+    const ask = async () => {
+      const { downloading } = await getStatus();
+      if (!current || downloading === null || since.current > 0) return;
+      since.current = Date.now();
+      setReason(downloading);
+    };
+    const timer = setInterval(() => void ask().catch(() => {}), ASK_EVERY_MS);
+    return () => {
+      current = false;
+      clearInterval(timer);
+      since.current = 0;
+      setReason(null);
+    };
+  }, [busy]);
+  // Con un número negativo muy grande el navegador esperaría días.
+  return { reason, settled: () => new Promise((resolve) => setTimeout(resolve, Math.max(0, since.current + LOADING_MIN_MS - Date.now()))) };
+}
+
+// La última revisión semanal, si no se ha visto en este dispositivo, y cómo darla por vista (ACT-12).
+function useReview(overview: OverviewResponse | null): [Notice | null, () => void] {
+  const [seen, setSeen] = useState(() => localStorage.getItem(REVIEW_KEY));
+  const weekly = overview?.sync.weekly ?? null;
+  const pending = weekly !== null && weekly.at !== seen ? weekly : null;
+  const { data } = useLoaded(async () => (pending?.entry ? { at: pending.at, changes: await getChanges(pending.entry) } : null), pending?.at ?? '');
+  const examples = data !== null && data.at === pending?.at ? data.changes : null;
+  const notice = useMemo((): Notice | null => {
+    if (pending === null) return null;
+    const some = Object.values(pending.changes).some((count) => count > 0);
+    return {
+      text: some ? `Revisión semanal: ${changesText(pending.changes)}` : 'Revisión semanal: todo estaba bien',
+      detail: `Se hizo sola el ${dateTime(pending.at)}. Se ha comparado todo con YNAB${some ? '.' : ' y no ha cambiado nada.'}`,
+      changes: examples, history: some, stays: true,
+    };
+  }, [pending?.at, examples]);
+  return [
+    notice,
+    () => {
+      localStorage.setItem(REVIEW_KEY, weekly!.at);
+      setSeen(weekly!.at);
+    },
+  ];
 }
 
 interface BodyProps {

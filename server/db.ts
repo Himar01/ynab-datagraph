@@ -210,7 +210,8 @@ export function saveExport(db: DatabaseSync, data: PlanExport, full: boolean, no
   inTransaction(db, () => {
     const beforeCommit = watch?.();
     if (full) {
-      db.exec('DELETE FROM meta');
+      // El resultado de la última revisión semanal se queda: puede que aún no se haya visto (ACT-12).
+      db.exec("DELETE FROM meta WHERE key <> 'weekly'");
       for (const name of Object.keys(TABLES)) db.exec(`DELETE FROM ${name}`);
     }
     for (const [name, rows] of Object.entries(rowsByTable(plan))) upsert(db, name, rows);

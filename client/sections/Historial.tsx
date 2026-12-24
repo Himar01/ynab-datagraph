@@ -1,4 +1,4 @@
-// Qué cambió en YNAB cada vez que se pulsó «Actualizar» (ACT-4).
+// Qué cambió en YNAB cada vez que se pulsó «Actualizar» (ACT-4) y en cada revisión semanal (ACT-9).
 
 import { useState } from 'react';
 import type { ReactNode } from 'react';
@@ -25,7 +25,7 @@ export function Historial({ syncedAt, money }: { syncedAt: string; money: Money 
     <>
       <h1>Historial de cambios</h1>
       <p className="muted lead-small">
-        Lo que había cambiado en YNAB cada vez que pulsaste «Actualizar». La fecha es la de la actualización: YNAB no dice cuándo se hizo cada cambio.
+        Lo que había cambiado en YNAB cada vez que pulsaste «Actualizar» y en las revisiones semanales, que la app hace sola. La fecha es la de la actualización: YNAB no dice cuándo se hizo cada cambio.
       </p>
       {data?.length === 0 && <p className="empty">Todavía no hay cambios guardados. Aparecerán la próxima vez que actualices y haya algo nuevo.</p>}
       <ul className="log">
@@ -36,7 +36,10 @@ export function Historial({ syncedAt, money }: { syncedAt: string; money: Money 
               <button type="button" className="entry" aria-expanded={isOpen} onClick={() => setOpen(toggle(expanded.map(String), String(entry.id)).map(Number))}>
                 <Arrow turned={isOpen} />
                 <b>{dateTime(entry.at)}</b>
-                <span>{changesText(entry.counts)}</span>
+                <span>
+                  {changesText(entry.counts)}
+                  {entry.weekly && <small>Revisión semanal</small>}
+                </span>
               </button>
               {isOpen && <Detail entry={entry} money={money} />}
             </li>

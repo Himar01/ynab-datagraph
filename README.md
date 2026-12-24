@@ -72,8 +72,10 @@ No uses un token personal (Personal Access Token): da acceso completo, y la app 
 ## Cómo se actualizan los datos
 
 - La primera vez descarga el plan completo. Después pide a YNAB solo los cambios.
-- Solo lo hace al pulsar **Actualizar**, con un mínimo de 30 segundos entre veces. Arriba se lee cuánto hace de la última.
-- Al terminar, un aviso dice cuántos movimientos y asignaciones han cambiado. El detalle queda en **Ajustes → Historial de cambios**.
+- Lo hace al pulsar **Actualizar**, con un mínimo de 30 segundos entre veces. Arriba se lee cuánto hace de la última.
+- Si hay movimientos emparejados con los del banco, o un saldo no cuadra, descarga todo otra vez para no contar nada dos veces. Mientras tanto sale un recuadro de carga.
+- **Revisión semanal:** a los 7 días de la última descarga completa, el servidor hace otra él solo. Al entrar, un mensaje dice cuándo fue y qué cambió.
+- Al terminar, un aviso dice cuántos movimientos y asignaciones han cambiado y enseña unos cuantos. El detalle queda en **Ajustes → Historial de cambios**.
 - Los gráficos y filtros usan la copia local, sin llamar a YNAB.
 - La copia se puede borrar: se vuelve a descargar. `ajustes.sqlite` no: tus ajustes y el historial solo están ahí.
 - Si YNAB no responde, se siguen viendo los últimos datos guardados.

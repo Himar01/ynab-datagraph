@@ -1,4 +1,5 @@
 import type { ChangeCounts } from '../server/changes.ts';
+import type { FullReason } from '../server/sync.ts';
 import type { CurrencyFormat } from '../server/ynab/types.ts';
 import { daysInMonth, isWhole, monthOf } from './period.ts';
 import type { Period, Slot } from './period.ts';
@@ -105,6 +106,15 @@ export function agoText(then: string, now: number): string {
 
 export const dateTime = (when: string): string =>
   new Date(when).toLocaleString('es-ES', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+// Por qué se descarga todo (ACT-10, ACT-11).
+export const DOWNLOAD_REASONS: Record<FullReason, string> = {
+  first: 'Es la primera descarga.',
+  asked: 'Has pedido la descarga completa.',
+  matched: 'YNAB ha emparejado movimientos con los del banco. Así no se cuentan dos veces.',
+  gap: 'El saldo de una cuenta no cuadraba.',
+  weekly: 'Tocaba la revisión semanal.',
+};
 
 // «3 movimientos nuevos, 1 editado y 2 asignaciones» (ACT-3).
 export function changesText({ added, edited, removed, assigned, downloaded }: ChangeCounts): string {

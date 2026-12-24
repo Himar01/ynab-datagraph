@@ -21,6 +21,7 @@ async function getJson<T>(path: string): Promise<T> {
 
 export const getOverview = () => getJson<OverviewResponse>('/api/overview');
 export const getData = () => getJson<Dataset & { settings: Settings }>('/api/data');
+export const getStatus = () => getJson<SyncStatus>('/api/status');
 export const requestSync = () => getJson<SyncResult>('/api/sync');
 export const getHistory = () => getJson<HistoryEntry[]>('/api/history');
 export const getChanges = (id: number) => getJson<Changes>(`/api/history?id=${id}`);

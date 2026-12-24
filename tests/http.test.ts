@@ -131,7 +131,7 @@ test('ACT-3 y ACT-4: al actualizar se cuenta lo que cambia y queda en el histori
 
 test('ACT-1: abrir la página no pide datos a YNAB', async () => {
   await withApp(async (call) => {
-    for (const path of ['/', '/api/overview', '/api/data', '/api/history']) await call('GET', path);
+    for (const path of ['/', '/api/overview', '/api/data', '/api/history', '/api/status']) await call('GET', path);
     assert.equal(JSON.parse((await call('GET', '/api/history')).body).length, 1);
   });
 });

@@ -2,6 +2,7 @@
 // No depende del navegador: se prueba con Node.
 
 import type { AccountData, Dataset, Upcoming } from '../server/dataset.ts';
+import type { Changes } from '../server/changes.ts';
 import type { Movement } from '../server/movements.ts';
 import type { Settings } from '../server/settings.ts';
 import { addMonths, daysInMonth, monthOf, monthsBetween, wholeMonths } from './period.ts';
@@ -830,6 +831,23 @@ export interface FieldChange {
 const FIELDS = [
   ['date', 'Fecha'], ['amount', 'Importe'], ['payee', 'Beneficiario'], ['category', 'Categoría'], ['account', 'Cuenta'], ['memo', 'Nota'],
 ] as const;
+
+// Unos cuantos cambios como ejemplo, con alguno de cada clase, y cuántos quedan sin enseñar (ACT-10).
+export function sampleChanges({ added, edited, removed, assigned }: Changes, limit: number) {
+  const sizes = [added.length, edited.length, removed.length, assigned.length];
+  const take = [0, 0, 0, 0];
+  const total = sizes.reduce((sum, size) => sum + size, 0);
+  // Un «y 1 más» ocupa lo mismo que enseñarlo.
+  const room = total <= limit + 1 ? total : limit;
+  for (let left = room, index = 0; left > 0; index = (index + 1) % sizes.length) {
+    if (take[index]! >= sizes[index]!) continue;
+    take[index]! += 1;
+    left -= 1;
+  }
+  return {
+    added: added.slice(0, take[0]), edited: edited.slice(0, take[1]), removed: removed.slice(0, take[2]), assigned: assigned.slice(0, take[3]), rest: total - room,
+  };
+}
 
 // Qué ha cambiado en un movimiento editado. En uno dividido se indica también la parte de cada categoría que sigue estando.
 export function editedFields(before: Movement, after: Movement): FieldChange[] {

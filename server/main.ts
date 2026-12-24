@@ -27,19 +27,20 @@ const settings = new SettingsStore(ownPath);
 const history = new HistoryStore(ownPath);
 
 const auth = config.ynab === null ? null : new YnabAuth(config.ynab, join(config.dataDir, 'ynab-token.json'));
+const demo = auth === null ? new DemoSource() : null;
 const source =
   auth === null
-    ? new DemoSource()
+    ? demo!
     : new YnabSource(
         new YnabReader(() => auth.accessToken()),
         () => auth.connected,
         config.ynab?.planId ?? null,
       );
-const sync = new SyncService(writer, source, (changes, at, weekly) => history.add(changes, at, weekly));
+const sync = new SyncService(writer, source, (changes, at, weekly) => history.add(changes, at, weekly), demo?.now);
 // Los datos ficticios empiezan de cero cada vez. Los de YNAB se piden al pulsar «Actualizar» y en la revisión semanal.
-if (config.ynab === null) {
+if (demo) {
   history.clear();
-  await sync.sync();
+  await demo.prepare(sync);
 } else {
   // Cada hora se mira la fecha de la última descarga completa. Solo se pide algo a YNAB si han pasado 7 días (ACT-9).
   setInterval(() => {

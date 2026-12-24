@@ -269,8 +269,10 @@ function buildMonths(
   });
 }
 
-// Imita las respuestas de YNAB: la primera devuelve todo y las siguientes, solo lo que cambia.
-// Por turnos: altas, una edición y asignaciones; nada; y un traspaso nuevo con un borrado.
+const HOUR_MS = 60 * 60_000;
+
+// Imita las respuestas de YNAB: con todo, o solo con lo que cambia.
+// Por turnos: altas, una edición y asignaciones; nada; un traspaso nuevo con un borrado; y un movimiento emparejado, que obliga a descargarlo todo.
 export class DemoSource implements PlanSource {
   readonly ready = true;
   readonly minIntervalMs = 0;
@@ -278,8 +280,12 @@ export class DemoSource implements PlanSource {
   readonly #today: string;
   readonly #assigned = new Map<string, number>();
   #knowledge = 1;
+  #behindMs = 0;
+  // Lo que tarda una descarga completa: así se ve el recuadro de carga (ACT-11).
+  readonly #slowMs: number;
 
-  constructor(today: Date = new Date()) {
+  constructor(today: Date = new Date(), slowMs = 4_000) {
+    this.#slowMs = slowMs;
     this.#plan = buildDemoPlan(today);
     this.#today = isoDate(today);
   }
@@ -288,23 +294,58 @@ export class DemoSource implements PlanSource {
     return this.#plan.id;
   }
 
-  async load(_planId: string, knowledge: number | null): Promise<PlanExport> {
-    if (knowledge === null) return { plan: this.#plan, server_knowledge: this.#knowledge };
+  // Con el reloj atrasado: deja la app como si llevara días en marcha y el servidor hubiera hecho la revisión semanal hace unas horas (ACT-12).
+  now = (): number => Date.now() - this.#behindMs;
 
-    const turn = this.#knowledge++ % 3;
-    const changed = turn === 1 ? this.#editSome() : turn === 0 ? this.#moveSome() : [];
+  async prepare(sync: { sync(): Promise<unknown>; reviewIfDue(): Promise<unknown> }): Promise<void> {
+    this.#behindMs = 8 * 24 * HOUR_MS;
+    await sync.sync();
+    this.#behindMs = 5 * HOUR_MS;
+    // YNAB quita a veces movimientos sin avisar: solo se nota en una descarga completa.
+    this.#remove(RESTAURANTS);
+    this.#balance();
+    await sync.reviewIfDue();
+    this.#behindMs = 0;
+  }
+
+  async load(_planId: string, knowledge: number | null): Promise<PlanExport> {
+    if (knowledge === null) {
+      // Al arrancar no se espera.
+      if (this.#knowledge > 1) await new Promise((resolve) => setTimeout(resolve, this.#slowMs));
+      return { plan: this.#plan, server_knowledge: this.#knowledge };
+    }
+    const changed = [() => this.#matchOne(), () => this.#editSome(), () => [], () => this.#moveSome()][this.#knowledge++ % 4]!();
     if (changed.length === 0) return { plan: { id: PLAN_ID, name: this.#plan.name }, server_knowledge: this.#knowledge };
 
+    this.#balance();
+    const { accounts } = this.#plan;
+    return {
+      plan: { id: PLAN_ID, name: this.#plan.name, accounts, months: this.#plan.months, transactions: changed },
+      server_knowledge: this.#knowledge,
+    };
+  }
+
+  // Los saldos y los meses, al día.
+  #balance(): void {
     const { transactions, subtransactions, accounts, months } = this.#plan;
     for (const account of accounts!) {
       account.balance = transactions!.filter((item) => item.account_id === account.id).reduce((sum, item) => sum + item.amount, 0);
       account.cleared_balance = account.balance;
     }
     this.#plan.months = buildMonths(months!.map((month) => month.month), transactions!, subtransactions!, this.#assigned);
-    return {
-      plan: { id: PLAN_ID, name: this.#plan.name, accounts, months: this.#plan.months, transactions: changed },
-      server_knowledge: this.#knowledge,
-    };
+  }
+
+  #remove(category: string): Transaction {
+    const position = this.#plan.transactions!.findLastIndex((item) => item.category_id === category);
+    return this.#plan.transactions!.splice(position, 1)[0]!;
+  }
+
+  // El movimiento bueno y la copia del banco, que YNAB no enseña y solo manda al pedir los cambios (ACT-6).
+  #matchOne(): Transaction[] {
+    const kept = this.#add(CHECKING, GROCERIES, -36_400, GROCERIES);
+    const copy = { ...kept, id: demoId(980_000 + this.#knowledge), payee_id: null, category_id: null, approved: false, matched_transaction_id: kept.id };
+    kept.matched_transaction_id = copy.id;
+    return [kept, copy];
   }
 
   #add(account: string, category: string | null, amount: number, like: string): Transaction {
@@ -317,7 +358,7 @@ export class DemoSource implements PlanSource {
   }
 
   #editSome(): Transaction[] {
-    const edited = this.#plan.transactions!.findLast((item) => item.category_id === GROCERIES)!;
+    const edited = this.#plan.transactions!.findLast((item) => item.category_id === GROCERIES && !item.matched_transaction_id)!;
     edited.amount -= 5_000;
     const month = `${this.#today.slice(0, 7)}-01`;
     for (const [category, extra] of [[TRAVEL, 50_000], [LEISURE, 20_000]] as const) {
@@ -331,15 +372,14 @@ export class DemoSource implements PlanSource {
 
   #moveSome(): Transaction[] {
     const [out, into] = this.#plan.transactions!.filter((item) => item.transfer_account_id === SAVINGS || item.account_id === SAVINGS).slice(-2);
-    const position = this.#plan.transactions!.findLastIndex((item) => item.category_id === LEISURE);
-    const [removed] = this.#plan.transactions!.splice(position, 1);
+    const removed = this.#remove(LEISURE);
     const id = 950_000 + this.#knowledge * 2;
     const pair: Transaction[] = [
       { ...out!, id: demoId(id), date: this.#today, amount: -60_000, transfer_transaction_id: demoId(id + 1) },
       { ...into!, id: demoId(id + 1), date: this.#today, amount: 60_000, transfer_transaction_id: demoId(id) },
     ];
     this.#plan.transactions!.push(...pair);
-    return [...pair, { ...removed!, deleted: true }];
+    return [...pair, { ...removed, deleted: true }];
   }
 }
 

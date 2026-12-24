@@ -177,6 +177,6 @@ test('ACT-1 y ACT-9: el único temporizador es el de la revisión semanal, y sol
   assert.match(read('server/main.ts'), /\} else \{\n.*\n  setInterval\(\(\) => \{\n    sync\.reviewIfDue\(\)/);
   assert.equal([...read('server/http.ts').matchAll(/reviewIfDue/g)].length, 0);
   assert.equal([...read('server/http.ts').matchAll(/sync\.sync\(/g)].length, 1);
-  assert.match(read('server/main.ts'), /if \(config\.ynab === null\) \{\n  history\.clear\(\);\n  await sync\.sync\(\);\n\} else/);
-  assert.equal([...read('server/main.ts').matchAll(/sync\.sync\(/g)].length, 1);
+  assert.match(read('server/main.ts'), /if \(demo\) \{\n  history\.clear\(\);\n  await demo\.prepare\(sync\);\n\} else/);
+  assert.equal([...read('server/main.ts').matchAll(/sync\.sync\(/g)].length, 0);
 });
