@@ -1,5 +1,5 @@
 #!/bin/sh
-# Se ejecuta en el servidor, después de descomprimir la entrega:  sh vX.Y/desplegar.sh
+# Se ejecuta en el servidor, desde la carpeta de arriba:  sh app/desplegar.sh
 # Construye esta versión y sustituye a la anterior. No modifica .env ni borra datos.
 set -eu
 cd "$(dirname "$0")"
@@ -42,5 +42,5 @@ done
 
 echo "La app no ha arrancado bien (estado: $status). Últimas líneas del registro:"
 docker compose logs --no-log-prefix --tail 40
-echo "Para volver a la versión anterior, ejecuta el desplegar.sh de su carpeta."
+echo "La configuración está en $base/.env"
 exit 1

@@ -1,7 +1,5 @@
 * text=auto eol=lf
-*.cmd text eol=crlf
+*.png binary
+*.gif binary
 web/vendor/** -text
 client/vendor/** -text
-
-# No van en la entrega al servidor
-*.cmd export-ignore
