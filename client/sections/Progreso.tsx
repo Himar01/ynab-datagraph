@@ -92,7 +92,7 @@ export function Progreso(props: SectionProps & { onSave: (settings: Settings) =>
         <div className="choices">
           <Segmented
             label={tr('Mostrar', 'Show')}
-            options={[{ value: '', text: tr('Mes a mes', 'Month by month') }, { value: 'total', text: 'Total' }]}
+            options={[{ value: '', text: tr('Mes a mes', 'Monthly') }, { value: 'total', text: 'Total' }]}
             value={asTotal ? 'total' : ''}
             onChange={(v) => go({ v })}
           />
