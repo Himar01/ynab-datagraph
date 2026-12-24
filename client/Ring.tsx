@@ -3,6 +3,8 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import type { CSSProperties } from 'react';
 
+import { tr } from '../server/language.ts';
+
 import { shareOf, sum } from './calc.ts';
 import { percent } from './format.ts';
 import type { Money } from './format.ts';
@@ -121,7 +123,7 @@ export function Ring({ label, parts, view, marked, money, back }: {
                 data-part={part.id}
                 className={right ? 'tag' : 'tag left'}
                 style={{ top, height, [right ? 'left' : 'right']: drawn.size.width / 2 + drawn.shape.outer + drawn.shape.away - (drawn.shape.wide ? 0 : 2), '--color': part.color } as CSSProperties}
-                aria-label={part.into ? `Entrar en ${part.name}, ${money.short(part.amount)}` : `${part.name}, ${money.short(part.amount)}`}
+                aria-label={part.into ? tr(`Entrar en ${part.name}, ${money.short(part.amount)}`, `Go into ${part.name}, ${money.short(part.amount)}`) : `${part.name}, ${money.short(part.amount)}`}
                 aria-expanded={part.into ? undefined : isOpen(view, [part.level])}
                 onClick={() => (part.into ? go(part.into) : openDetail([part.level]))}
               >
@@ -139,7 +141,7 @@ export function Ring({ label, parts, view, marked, money, back }: {
           box={box}
           linesOf={(id) => {
             const part = parts.find((item) => item.id === id);
-            return part ? { title: part.name, rows: [['Gasto', `${money.full(part.amount)} · ${shareText(part)}`], ...(part.within ? [part.within] : [])] } : null;
+            return part ? { title: part.name, rows: [[tr('Gasto', 'Spent'), `${money.full(part.amount)} · ${shareText(part)}`], ...(part.within ? [part.within] : [])] } : null;
           }}
         />
       </div>
@@ -165,7 +167,7 @@ function Hole({ total, back, width }: { total: string; back: { name: string; cha
   );
   const style = { width, height: width };
   return back ? (
-    <button type="button" className="hole" style={style} aria-label={`Volver a ${back.name}`} onClick={() => go(back.change)}>{content}</button>
+    <button type="button" className="hole" style={style} aria-label={tr(`Volver a ${back.name}`, `Back to ${back.name}`)} onClick={() => go(back.change)}>{content}</button>
   ) : (
     <div className="hole" style={style}>{content}</div>
   );

@@ -2,6 +2,7 @@
 
 import { DatabaseSync } from 'node:sqlite';
 
+import { tr } from './language.ts';
 import type { Plan, PlanExport } from './ynab/types.ts';
 
 // Al cambiar las tablas se sube este número y la copia local se reconstruye.
@@ -147,7 +148,7 @@ export function schemaSql(): string[] {
 
 export function upsertSql(name: string): string {
   const table = TABLES[name];
-  if (table === undefined) throw new Error(`Tabla desconocida: ${name}`);
+  if (table === undefined) throw new Error(tr(`Tabla desconocida: ${name}`, `Unknown table: ${name}`));
   const columns = Object.keys(table.columns);
   const updates = columns
     .filter((column) => !table.key.includes(column))
@@ -268,5 +269,5 @@ function toSql(value: unknown): string | number | null {
   if (value === undefined || value === null) return null;
   if (typeof value === 'boolean') return value ? 1 : 0;
   if (typeof value === 'number' || typeof value === 'string') return value;
-  throw new Error('YNAB devolvió un valor con un formato inesperado');
+  throw new Error(tr('YNAB devolvió un valor con un formato inesperado', 'YNAB returned a value in an unexpected format'));
 }

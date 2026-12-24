@@ -1,6 +1,8 @@
 // Requisito principal del proyecto: nada puede modificar datos en YNAB.
 // Estas pruebas fallan si aparece otra vía de acceso a la red o un método que no sea de lectura.
 
+import './spanish.ts';
+
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';

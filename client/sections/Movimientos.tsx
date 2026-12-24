@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 
+import { LOCALE, tr } from '../../server/language.ts';
+
 import { categoryOf, groupFlows, movements, nameOf, searchFlows, signed, sortFlows, sum, toggle } from '../calc.ts';
 import type { Flow, GroupBy, Line, Order } from '../calc.ts';
 import { longMonth, ofPeriod, plural, shortDate } from '../format.ts';
@@ -15,11 +17,11 @@ const PAGE = 100;
 // Safari solo admite 100 cambios de dirección cada 30 segundos: al escribir se espera a una pausa.
 const TYPING_PAUSE = 400;
 
-const COLUMNS: Record<Order, string> = { date: 'Fecha', payee: 'Beneficiario', category: 'Categoría', account: 'Cuenta', amount: 'Importe' };
+const COLUMNS: Record<Order, string> = { date: tr('Fecha', 'Date'), payee: tr('Beneficiario', 'Payee'), category: tr('Categoría', 'Category'), account: tr('Cuenta', 'Account'), amount: tr('Importe', 'Amount') };
 
 const ORDER_NAMES: [Exclude<View['ord'], ''>, string][] = [
-  ['-date', 'Más recientes'], ['date', 'Más antiguos'], ['amount', 'Mayor gasto'], ['-amount', 'Mayor ingreso'],
-  ['payee', 'Beneficiario'], ['category', 'Categoría'], ['account', 'Cuenta'],
+  ['-date', tr('Más recientes', 'Newest')], ['date', tr('Más antiguos', 'Oldest')], ['amount', tr('Mayor gasto', 'Largest expense')], ['-amount', tr('Mayor ingreso', 'Largest income')],
+  ['payee', tr('Beneficiario', 'Payee')], ['category', tr('Categoría', 'Category')], ['account', tr('Cuenta', 'Account')],
 ];
 
 // Detalle al que se llega desde los gráficos. De entrada, primero lo que más dinero mueve (CAL-10).
@@ -36,18 +38,18 @@ export function Movimientos({ model, view, money, inside, period }: SectionProps
 
   return (
     <>
-      <h1>Movimientos</h1>
+      <h1>{tr('Movimientos', 'Transactions')}</h1>
       <div className="section-head">
         {inPath ? (
           <Trail view={view} model={model} />
         ) : fromIncome ? (
           <p>
-            Ingresos de <b>{nameOf(model, 'payee', view.p)}</b>. <a href={linkTo(view, { p: '' })}>Ver todos los ingresos</a>
+            {tr('Ingresos de', 'Income from')} <b>{nameOf(model, 'payee', view.p)}</b>. <a href={linkTo(view, { p: '' })}>{tr('Ver todos los ingresos', 'See all income')}</a>
           </p>
         ) : (
           <Segmented
-            label="Tipo"
-            options={[{ value: '', text: 'Todos' }, { value: 'out', text: 'Gastos' }, { value: 'in', text: 'Ingresos' }]}
+            label={tr('Tipo', 'Type')}
+            options={[{ value: '', text: tr('Todos', 'All') }, { value: 'out', text: tr('Gastos', 'Spending') }, { value: 'in', text: tr('Ingresos', 'Income') }]}
             value={view.k}
             onChange={(k) => go({ k })}
           />
@@ -58,27 +60,27 @@ export function Movimientos({ model, view, money, inside, period }: SectionProps
           type="search"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="Buscar beneficiario, categoría, cuenta o nota"
-          aria-label="Buscar en los movimientos"
+          placeholder={tr('Buscar beneficiario, categoría, cuenta o nota', 'Search payee, category, account or memo')}
+          aria-label={tr('Buscar en los movimientos', 'Search the transactions')}
           maxLength={100}
         />
         <Select
-          label="Agrupar por"
+          label={tr('Agrupar por', 'Group by')}
           value={view.grp}
           options={[
-            { value: '', text: 'Sin agrupar' }, { value: 'month', text: 'Mes' }, { value: 'category', text: 'Categoría' },
-            { value: 'payee', text: 'Beneficiario' }, { value: 'account', text: 'Cuenta' },
+            { value: '', text: tr('Sin agrupar', 'No grouping') }, { value: 'month', text: tr('Mes', 'Month') }, { value: 'category', text: tr('Categoría', 'Category') },
+            { value: 'payee', text: tr('Beneficiario', 'Payee') }, { value: 'account', text: tr('Cuenta', 'Account') },
           ]}
           onChange={(grp: GroupBy) => go({ grp })}
         />
         <OrderSelect order={chosen} />
       </div>
       <p className="lead-small" role="status">
-        <b>{plural(found.length, 'movimiento', 'movimientos')}</b>
+        <b>{plural(found.length, tr('movimiento', 'transaction'), tr('movimientos', 'transactions'))}</b>
         {found.length > 0 && (
           <>
             {' '}
-            que {found.length === 1 ? 'suma' : 'suman'} <b>{money.full(sum(found.map(signed)))}</b>
+            {tr(found.length === 1 ? 'que suma' : 'que suman', 'adding up to')} <b>{money.full(sum(found.map(signed)))}</b>
           </>
         )}{' '}
         <span className="muted">{ofPeriod(period)}</span>
@@ -102,8 +104,8 @@ export function useSorted<T extends Line>(list: T[], order: Sorting): T[] {
 export function OrderSelect({ order }: { order: Sorting }) {
   const names: [Sorting, string][] = ORDER_NAMES.some(([value]) => value === order)
     ? ORDER_NAMES
-    : [...ORDER_NAMES, [order, `${COLUMNS[order.replace('-', '') as Order]}, al revés`]];
-  return <Select label="Ordenar por" value={order} options={names.map(([value, text]) => ({ value, text }))} onChange={(ord) => go({ ord })} />;
+    : [...ORDER_NAMES, [order, `${COLUMNS[order.replace('-', '') as Order]}, ${tr('al revés', 'reversed')}`]];
+  return <Select label={tr('Ordenar por', 'Sort by')} value={order} options={names.map(([value, text]) => ({ value, text }))} onChange={(ord) => go({ ord })} />;
 }
 
 // Lo escrito filtra al momento; a la dirección de la página llega tras una pausa.
@@ -129,7 +131,7 @@ function Groups({ groups, view, order, money }: { groups: ReturnType<typeof grou
             <button type="button" aria-expanded={expanded} onClick={() => setOpen(toggle(open, group.id))}>
               <Arrow turned={expanded} />
               <span>
-                {view.grp === 'month' ? longMonth(group.name) : group.name} <small>{group.list.length.toLocaleString('es-ES')}</small>
+                {view.grp === 'month' ? longMonth(group.name) : group.name} <small>{group.list.length.toLocaleString(LOCALE)}</small>
               </span>
               <Amount value={group.total} money={money} />
             </button>
@@ -197,7 +199,7 @@ export function MovementTable({ list, money, order, years = false, without = [] 
       </table>
       {list.length > shown && (
         <button type="button" onClick={() => setShown(shown + PAGE)}>
-          Ver más ({(list.length - shown).toLocaleString('es-ES')} restantes)
+          {tr('Ver más', 'Show more')} ({(list.length - shown).toLocaleString(LOCALE)} {tr('restantes', 'left')})
         </button>
       )}
     </>

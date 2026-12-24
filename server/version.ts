@@ -1,3 +1,5 @@
+import { tr } from './language.ts';
+
 import { readFileSync } from 'node:fs';
 
 // El archivo solo existe en los paquetes: se escribe con el número de la entrega.
@@ -16,5 +18,5 @@ export function readVersion(file: URL | string = FILE): string | null {
 // En el PC no hay paquete: se indica la última entrega, por su etiqueta de Git, y que es una prueba.
 export function testVersion(tag = ''): string {
   const number = /^entrega\/(v\d+\.\d+)$/.exec(tag.trim())?.[1];
-  return number ? `${number} · prueba` : 'Prueba';
+  return number ? `${number} · ${tr('prueba', 'test')}` : tr('Prueba', 'Test');
 }

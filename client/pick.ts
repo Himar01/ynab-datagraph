@@ -1,6 +1,8 @@
 // Listas de casillas de los filtros: marcar, quitar, buscar y decir qué se ve (INT-25 a INT-27, INT-30).
 // No depende del navegador: se prueba con Node.
 
+import { tr } from '../server/language.ts';
+
 import { NONE, byClass, plain } from './calc.ts';
 import type { Model } from './calc.ts';
 
@@ -95,7 +97,7 @@ export interface Chip {
 
 const MAX_NAMES = 3;
 
-const listed = (names: string[]): string => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} y ${names.at(-1)}`);
+const listed = (names: string[]): string => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} ${tr('y', 'and')} ${names.at(-1)}`);
 
 // Lo más grande que esté entero: la clase, si no el grupo, si no cada elemento.
 function wholeUnits(parts: PickPart[], isIn: (item: PickItem) => boolean): { name: string; items: PickItem[] }[] {
@@ -104,7 +106,7 @@ function wholeUnits(parts: PickPart[], isIn: (item: PickItem) => boolean): { nam
     // «Sin clase» no dice nada como nombre: se nombran sus grupos.
     if (part.name !== '' && part.id !== NONE && itemsOf(part).every(isIn)) return [{ name: part.name, items: itemsOf(part) }];
     return part.groups.flatMap((group) => {
-      if (group.name !== '' && group.items.every(isIn)) return [{ name: group.id === NONE ? 'lo que no tiene categoría' : group.name, items: group.items }];
+      if (group.name !== '' && group.items.every(isIn)) return [{ name: group.id === NONE ? tr('lo que no tiene categoría', 'uncategorized') : group.name, items: group.items }];
       return group.items.filter(isIn).map((item) => {
         const repeated = group.name !== '' && names.filter((name) => name === item.name).length > 1;
         return { name: repeated ? `${item.name} (${group.name})` : item.name, items: [item] };
@@ -119,11 +121,11 @@ export function chipsOf(parts: PickPart[], excluded: string[], noun: string): Ch
   const [shown, missing] = [wholeUnits(parts, (item) => marked.has(item.id)), wholeUnits(parts, (item) => !marked.has(item.id))];
   if (missing.length === 0) return [];
   if (shown.length > 0 && shown.length <= MAX_NAMES && shown.length < missing.length) {
-    return [{ text: `Solo ${listed(shown.map((unit) => unit.name))}`, excluded: [] }];
+    return [{ text: `${tr('Solo', 'Only')} ${listed(shown.map((unit) => unit.name))}`, excluded: [] }];
   }
-  if (missing.length > MAX_NAMES) return [{ text: `Sin ${allItems(parts).length - marked.size} ${noun}`, excluded: [] }];
+  if (missing.length > MAX_NAMES) return [{ text: tr(`Sin ${allItems(parts).length - marked.size} ${noun}`, `Without ${allItems(parts).length - marked.size} ${noun}`), excluded: [] }];
   return missing.map((unit) => ({
-    text: `Sin ${unit.name}`,
+    text: tr(`Sin ${unit.name}`, `Without ${unit.name}`),
     excluded: exclusionsOf(parts, new Set([...marked, ...unit.items.map((item) => item.id)])),
   }));
 }

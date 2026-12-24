@@ -1,5 +1,7 @@
 // Detección de cambios al actualizar, con casos hechos a mano.
 
+import './spanish.ts';
+
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';

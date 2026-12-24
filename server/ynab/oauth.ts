@@ -5,6 +5,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 
+import { tr } from '../language.ts';
 import type { YnabConfig } from '../config.ts';
 import { VisibleError } from '../errors.ts';
 
@@ -68,7 +69,7 @@ export class YnabAuth {
   async finishLogin(code: string, state: string): Promise<void> {
     const pending = this.#pending;
     if (pending === null || pending.state !== state || pending.expiresAt < Date.now()) {
-      throw new VisibleError('La autorización ha caducado o no se inició desde esta app. Vuelve a intentarlo.');
+      throw new VisibleError(tr('La autorización ha caducado o no se inició desde esta app. Vuelve a intentarlo.', 'The authorization has expired or was not started from this app. Try again.'));
     }
     this.#pending = null;
     await this.#requestToken({
@@ -81,7 +82,7 @@ export class YnabAuth {
 
   async accessToken(): Promise<string> {
     const token = this.#token;
-    if (token === null) throw new VisibleError('La app no está conectada a YNAB.');
+    if (token === null) throw new VisibleError(tr('La app no está conectada a YNAB.', 'The app is not connected to YNAB.'));
     if (token.expiresAt - RENEW_MARGIN_MS > Date.now()) return token.accessToken;
 
     // Una sola renovación a la vez: el código de renovación puede ser de un solo uso.
@@ -111,15 +112,15 @@ export class YnabAuth {
     if (!response.ok) {
       if (grant.grant_type === 'refresh_token' && body.error === 'invalid_grant') {
         this.#forget();
-        throw new VisibleError('YNAB ya no acepta el acceso guardado. Hay que volver a autorizar la app.');
+        throw new VisibleError(tr('YNAB ya no acepta el acceso guardado. Hay que volver a autorizar la app.', 'YNAB no longer accepts the saved access. The app has to be authorized again.'));
       }
-      throw new VisibleError(`YNAB rechazó la autorización (${response.status}).`);
+      throw new VisibleError(tr(`YNAB rechazó la autorización (${response.status}).`, `YNAB rejected the authorization (${response.status}).`));
     }
 
     // Requisito principal: sin confirmación explícita de solo lectura, el acceso se descarta.
     if (body.scope !== READ_ONLY) {
       this.#forget();
-      throw new VisibleError('YNAB no ha confirmado que el acceso sea de solo lectura, así que se ha descartado.');
+      throw new VisibleError(tr('YNAB no ha confirmado que el acceso sea de solo lectura, así que se ha descartado.', 'YNAB did not confirm that the access is read-only, so it was discarded.'));
     }
 
     const refreshToken = body.refresh_token ?? this.#token?.refreshToken;
@@ -128,7 +129,7 @@ export class YnabAuth {
       typeof refreshToken !== 'string' ||
       typeof body.expires_in !== 'number'
     ) {
-      throw new VisibleError('YNAB devolvió una autorización incompleta.');
+      throw new VisibleError(tr('YNAB devolvió una autorización incompleta.', 'YNAB returned an incomplete authorization.'));
     }
     this.#save({
       accessToken: body.access_token,

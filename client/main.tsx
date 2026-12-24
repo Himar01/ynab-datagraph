@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import type { Dataset } from '../server/dataset.ts';
 import type { Settings } from '../server/settings.ts';
 import type { FullReason } from '../server/sync.ts';
+import { tr } from '../server/language.ts';
 import { getChanges, getData, getOverview, getStatus, requestSync, saveSettings } from './api.ts';
 import type { OverviewResponse } from './api.ts';
 import { applyFilters, inPeriod, openDataset } from './calc.ts';
@@ -31,7 +32,7 @@ import type { Notice } from './Toast.tsx';
 import { useLoaded } from './useLoaded.ts';
 import { linkTo, useView } from './useView.ts';
 
-const CONNECTION_ERROR = 'No se ha podido conectar con la app. Comprueba que sigue en marcha.';
+const CONNECTION_ERROR = tr('No se ha podido conectar con la app. Comprueba que sigue en marcha.', 'Could not reach the app. Check that it is still running.');
 const HIDE_KEY = 'ocultar-importes';
 const REVIEW_KEY = 'revision-vista';
 // Cada cuánto se pregunta a la app, no a YNAB, cómo va la actualización.
@@ -41,14 +42,14 @@ const LOADING_MIN_MS = 1_200;
 
 // A los movimientos se llega desde los gráficos y desde Ajustes.
 const MENU: Record<Exclude<Section, 'movimientos'>, { name: string; icon: string }> = {
-  resumen: { name: 'Resumen', icon: 'M4 11l8-7 8 7v9H4z' },
-  gastos: { name: 'Gastos', icon: 'M5 20v-7M12 20V4M19 20v-11' },
-  flujo: { name: 'Flujo', icon: 'M7 20V5M3 9l4-4 4 4M17 4v15M13 15l4 4 4-4' },
-  patrimonio: { name: 'Patrimonio', icon: 'M3 17l6-6 4 4 8-9M15 6h6v6' },
-  ajustes: { name: 'Ajustes', icon: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 4.5v5M8 14.5v5' },
+  resumen: { name: tr('Resumen', 'Overview'), icon: 'M4 11l8-7 8 7v9H4z' },
+  gastos: { name: tr('Gastos', 'Spending'), icon: 'M5 20v-7M12 20V4M19 20v-11' },
+  flujo: { name: tr('Flujo', 'Cash flow'), icon: 'M7 20V5M3 9l4-4 4 4M17 4v15M13 15l4 4 4-4' },
+  patrimonio: { name: tr('Patrimonio', 'Net worth'), icon: 'M3 17l6-6 4 4 8-9M15 6h6v6' },
+  ajustes: { name: tr('Ajustes', 'Settings'), icon: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 4.5v5M8 14.5v5' },
 };
 
-const SETTINGS_NAMES: Record<(typeof SETTINGS_TABS)[number], string> = { '': 'Historial de cambios', mov: 'Movimientos', own: 'Ajustes' };
+const SETTINGS_NAMES: Record<(typeof SETTINGS_TABS)[number], string> = { '': tr('Historial de cambios', 'Change history'), mov: tr('Movimientos', 'Transactions'), own: tr('Ajustes', 'Settings') };
 
 const APPEARANCE_ICONS: Record<Appearance, string> = {
   auto: 'M12 3a9 9 0 1 0 0 18zM12 3a9 9 0 0 1 0 18',
@@ -101,13 +102,13 @@ function App() {
   async function update(): Promise<Notice> {
     const { error: problem, changes, entry, reason } = await requestSync();
     if (problem === null && changes === null) {
-      return { text: overview?.connected ? 'Acabas de actualizar. Espera medio minuto para volver a hacerlo.' : 'La app todavía no está conectada a YNAB.' };
+      return { text: overview?.connected ? tr('Acabas de actualizar. Espera medio minuto para volver a hacerlo.', 'You have just refreshed. Wait half a minute before doing it again.') : tr('La app todavía no está conectada a YNAB.', 'The app is not connected to YNAB yet.') };
     }
     // Los ejemplos son un extra: si no llegan, el aviso sale igual.
     const [examples] = await Promise.all([entry === null || reason === 'first' ? null : getChanges(entry).catch(() => null), load()]);
     setError(null);
-    if (changes === null) return { text: problem!, detail: 'Sigues viendo los datos de la última vez.', failed: true };
-    const detail = reason === null || reason === 'first' ? undefined : `Se ha descargado todo. ${DOWNLOAD_REASONS[reason]}`;
+    if (changes === null) return { text: problem!, detail: tr('Sigues viendo los datos de la última vez.', 'You are still seeing the data from last time.'), failed: true };
+    const detail = reason === null || reason === 'first' ? undefined : `${tr('Se ha descargado todo.', 'Everything was downloaded.')} ${DOWNLOAD_REASONS[reason]}`;
     return { text: changesText(changes), detail, changes: examples, history: Object.values(changes).some((count) => count > 0) };
   }
 
@@ -142,7 +143,7 @@ function App() {
   const section = view.s === 'movimientos' ? (view.k === 'in' ? 'flujo' : 'gastos') : view.s;
   return (
     <div className="app">
-      <nav className="main-nav" aria-label="Secciones">
+      <nav className="main-nav" aria-label={tr('Secciones', 'Sections')}>
         <p>
           <img src="/icono.svg" alt="" />
           <span>YNAB Datagraph {version}</span>
@@ -158,26 +159,26 @@ function App() {
       <main>
         <header>
           <p className="muted" role="status">
-            {busy ? 'Actualizando…' : overview === null ? 'Cargando…' : overview.sync.syncedAt === null ? 'Sin datos todavía' : <Age syncedAt={overview.sync.syncedAt} />}
+            {busy ? tr('Actualizando…', 'Refreshing…') : overview === null ? tr('Cargando…', 'Loading…') : overview.sync.syncedAt === null ? tr('Sin datos todavía', 'No data yet') : <Age syncedAt={overview.sync.syncedAt} />}
           </p>
           <div>
-            <button type="button" aria-label={hidden ? 'Mostrar importes' : 'Ocultar importes'} onClick={() => setHidden(!hidden)}>
+            <button type="button" aria-label={hidden ? tr('Mostrar importes', 'Show amounts') : tr('Ocultar importes', 'Hide amounts')} onClick={() => setHidden(!hidden)}>
               <span>
-                {hidden ? 'Mostrar' : 'Ocultar'}
-                <span className="wide"> importes</span>
+                {hidden ? tr('Mostrar', 'Show') : tr('Ocultar', 'Hide')}
+                <span className="wide"> {tr('importes', 'amounts')}</span>
               </span>
             </button>
             <AppearanceButton />
             <button type="button" className="strong" onClick={refresh} disabled={busy}>
-              Actualizar
+              {tr('Actualizar', 'Refresh')}
             </button>
           </div>
         </header>
 
-        {overview?.mode === 'demo' && <p className="notice">Estás viendo datos ficticios. No hay ninguna cuenta de YNAB conectada.</p>}
+        {overview?.mode === 'demo' && <p className="notice">{tr('Estás viendo datos ficticios. No hay ninguna cuenta de YNAB conectada.', 'You are looking at sample data. No YNAB account is connected.')}</p>}
         {overview?.connected === false && (
           <p className="notice">
-            La app no está conectada a YNAB. <a href="/oauth/start">Autorizar acceso de solo lectura</a>
+            {tr('La app no está conectada a YNAB.', 'The app is not connected to YNAB.')} <a href="/oauth/start">{tr('Autorizar acceso de solo lectura', 'Authorize read-only access')}</a>
           </p>
         )}
         {problems.length > 0 && (
@@ -187,7 +188,7 @@ function App() {
         )}
 
         {overview?.sync.syncedAt === null && overview.connected && (
-          <p className="empty">Todavía no hay datos. Pulsa «Actualizar» para descargarlos de YNAB.</p>
+          <p className="empty">{tr('Todavía no hay datos. Pulsa «Actualizar» para descargarlos de YNAB.', 'There is no data yet. Press “Refresh” to download it from YNAB.')}</p>
         )}
         {overview?.sync.syncedAt && model && <Body model={model} overview={overview} money={money} onSave={save} />}
         {version && <footer>YNAB Datagraph {version}</footer>}
@@ -234,8 +235,11 @@ function useReview(overview: OverviewResponse | null): [Notice | null, () => voi
     if (pending === null) return null;
     const some = Object.values(pending.changes).some((count) => count > 0);
     return {
-      text: some ? `Revisión semanal: ${changesText(pending.changes)}` : 'Revisión semanal: todo estaba bien',
-      detail: `Se hizo sola el ${dateTime(pending.at)}. Se ha comparado todo con YNAB${some ? '.' : ' y no ha cambiado nada.'}`,
+      text: some ? `${tr('Revisión semanal', 'Weekly review')}: ${changesText(pending.changes)}` : tr('Revisión semanal: todo estaba bien', 'Weekly review: everything was fine'),
+      detail: tr(
+        `Se hizo sola el ${dateTime(pending.at)}. Se ha comparado todo con YNAB${some ? '.' : ' y no ha cambiado nada.'}`,
+        `It ran on its own on ${dateTime(pending.at)}. Everything was compared with YNAB${some ? '.' : ' and nothing has changed.'}`,
+      ),
       changes: examples, history: some, stays: true,
     };
   }, [pending?.at, examples]);
@@ -280,7 +284,7 @@ function Body({ model, overview, money, onSave }: BodyProps): ReactNode {
   if (view.s === 'ajustes') {
     return (
       <>
-        <Tabs label="Apartados de Ajustes" tabs={settingsTabs(view)} />
+        <Tabs label={tr('Apartados de Ajustes', 'Settings pages')} tabs={settingsTabs(view)} />
         <div key={view.tab} className="under-tabs appear">
           {view.tab === '' && <Historial syncedAt={overview.sync.syncedAt!} money={money} />}
           {view.tab === 'mov' && <Registro overview={overview} context={props} />}
@@ -292,8 +296,8 @@ function Body({ model, overview, money, onSave }: BodyProps): ReactNode {
   return (
     <>
       <FilterBar context={props} />
-      {view.s === 'gastos' && <Tabs label="Formas de ver los gastos" tabs={spendingTabs(view)} />}
-      {view.s === 'patrimonio' && <Tabs label="Formas de ver el patrimonio" tabs={worthTabs(view)} />}
+      {view.s === 'gastos' && <Tabs label={tr('Formas de ver los gastos', 'Ways to see spending')} tabs={spendingTabs(view)} />}
+      {view.s === 'patrimonio' && <Tabs label={tr('Formas de ver el patrimonio', 'Ways to see net worth')} tabs={worthTabs(view)} />}
       {/* Con otra clave, lo nuevo aparece poco a poco y en su sitio (INT-24). */}
       <div key={`${view.s} ${view.tab}`} ref={content} className="content appear">
         {view.s === 'resumen' && <Resumen {...props} />}
@@ -332,12 +336,12 @@ function Age({ syncedAt }: { syncedAt: string }) {
     const timer = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(timer);
   }, [syncedAt]);
-  return <span title={dateTime(syncedAt)}>Actualizado {agoText(syncedAt, now)}</span>;
+  return <span title={dateTime(syncedAt)}>{tr('Actualizado', 'Updated')} {agoText(syncedAt, now)}</span>;
 }
 
 function AppearanceButton() {
   const appearance = useAppearance();
-  const label = `Aspecto: ${APPEARANCE_NAMES[appearance].toLowerCase()}`;
+  const label = `${tr('Aspecto', 'Appearance')}: ${APPEARANCE_NAMES[appearance].toLowerCase()}`;
   return (
     <button type="button" className="round" aria-label={label} title={label} onClick={() => setAppearance(APPEARANCES[(APPEARANCES.indexOf(appearance) + 1) % APPEARANCES.length]!)}>
       <Icon path={APPEARANCE_ICONS[appearance]} />

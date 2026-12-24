@@ -1,5 +1,7 @@
 // Aspecto de cada gráfico en ECharts.
 
+import { tr } from '../server/language.ts';
+
 import type { AccountSeries, MoneyPath, MonthFlow, Pace, Series, Stream } from './calc.ts';
 import { shareOf, sum } from './calc.ts';
 import { percent, slotLong, slotShort } from './format.ts';
@@ -50,7 +52,7 @@ interface TooltipRow {
   heading?: boolean;
 }
 
-const classRow = (klass: string | undefined): TooltipRow[] => (klass ? [{ name: 'Clase', value: klass }] : []);
+const classRow = (klass: string | undefined): TooltipRow[] => (klass ? [{ name: tr('Clase', 'Class'), value: klass }] : []);
 
 // Se construye con nodos de texto: los nombres vienen de YNAB y no deben interpretarse como HTML.
 function tooltipBox(title: string, rows: TooltipRow[]): HTMLElement {
@@ -136,7 +138,7 @@ export function spendingOption(slots: Slot[], series: (Series & { klass?: string
     // Un mes cortado no se compara con uno entero.
     if (index > 0 && !slots[index]!.cut && !slots[index - 1]!.cut) {
       const change = total[index]! - total[index - 1]!;
-      rows.push({ name: slots[index]!.id.length === 10 ? 'Frente al día anterior' : 'Frente al mes anterior', value: `${change > 0 ? '+' : ''}${money.full(change)}` });
+      rows.push({ name: slots[index]!.id.length === 10 ? tr('Frente al día anterior', 'Vs. the day before') : tr('Frente al mes anterior', 'Vs. the month before'), value: `${change > 0 ? '+' : ''}${money.full(change)}` });
     }
     return rows;
   });
@@ -168,12 +170,12 @@ export function paceOption(pace: Pace, thisMonth: string, mark: Mark | null, the
     theme,
     Array.from({ length: Math.max(current.length, average.length) }, (_, index) => String(index + 1)),
     money,
-    (index) => `Hasta el día ${index + 1}`,
+    (index) => tr(`Hasta el día ${index + 1}`, `Up to day ${index + 1}`),
     (index) => [
       ...(index < current.length ? [{ color: main, name: thisMonth, value: money.full(current[index]!) }] : []),
-      ...(average.length > 0 ? [{ color: theme.muted, name: 'Lo habitual', value: money.full(average[index]!) }] : []),
+      ...(average.length > 0 ? [{ color: theme.muted, name: tr('Lo habitual', 'Usual'), value: money.full(average[index]!) }] : []),
       ...(average.length > 0 && index < current.length
-        ? [{ name: 'Diferencia', value: money.full(current[index]! - average[index]!) }]
+        ? [{ name: tr('Diferencia', 'Difference'), value: money.full(current[index]! - average[index]!) }]
         : []),
     ],
   );
@@ -186,7 +188,7 @@ export function paceOption(pace: Pace, thisMonth: string, mark: Mark | null, the
       axisLabel: { ...common.xAxis.axisLabel, interval: (index: number) => index === 0 || (index + 1) % 5 === 0 },
     },
     series: [
-      { ...line, id: 'average', name: 'Lo habitual', data: average, color: theme.muted, lineStyle: { width: 2, type: [6, 4] }, ...markLine(theme, mark) },
+      { ...line, id: 'average', name: tr('Lo habitual', 'Usual'), data: average, color: theme.muted, lineStyle: { width: 2, type: [6, 4] }, ...markLine(theme, mark) },
       { ...line, id: 'current', name: thisMonth, data: current, color: main, lineStyle: { width: 3 }, areaStyle: { opacity: 0.12 }, z: 3 },
     ],
   };
@@ -204,8 +206,8 @@ export function netWorthOption(slots: Slot[], accounts: AccountSeries[], total: 
     { color: main, name: 'Total', value: money.full(total[index]!) },
     ...(split
       ? [
-          { color: theme.series[2]!, name: 'Lo que tienes', value: money.full(owned[index]!) },
-          { color: theme.series[1]!, name: 'Lo que debes', value: money.full(owed[index]!) },
+          { color: theme.series[2]!, name: tr('Lo que tienes', 'What you own'), value: money.full(owned[index]!) },
+          { color: theme.series[1]!, name: tr('Lo que debes', 'What you owe'), value: money.full(owed[index]!) },
         ]
       : []),
     ...accounts
@@ -221,8 +223,8 @@ export function netWorthOption(slots: Slot[], accounts: AccountSeries[], total: 
     series: [
       ...(split
         ? [
-            { id: 'owned', name: 'Lo que tienes', type: 'bar', stack: 'patrimonio', barMaxWidth: 60, data: barData(slots, owned, 'owned', mark), color: theme.series[2]! },
-            { id: 'owed', name: 'Lo que debes', type: 'bar', stack: 'patrimonio', barMaxWidth: 60, data: barData(slots, owed, 'owed', mark), color: theme.series[1]! },
+            { id: 'owned', name: tr('Lo que tienes', 'What you own'), type: 'bar', stack: 'patrimonio', barMaxWidth: 60, data: barData(slots, owned, 'owned', mark), color: theme.series[2]! },
+            { id: 'owed', name: tr('Lo que debes', 'What you owe'), type: 'bar', stack: 'patrimonio', barMaxWidth: 60, data: barData(slots, owed, 'owed', mark), color: theme.series[1]! },
           ]
         : []),
       {
@@ -243,10 +245,10 @@ export function netWorthOption(slots: Slot[], accounts: AccountSeries[], total: 
 export function incomeOption(slots: Slot[], flow: MonthFlow, mark: Mark | null, theme: Theme, money: Money) {
   const [income, spending] = [theme.series[2]!, theme.series[1]!];
   const common = base(theme, slots.map(slotShort), money, (index) => slotLong(slots[index]!), (index) => [
-    { color: income, name: 'Ingresos', value: money.full(flow.income[index]!) },
-    { color: spending, name: 'Gastos', value: money.full(flow.spending[index]!) },
-    { color: theme.text, name: 'Resultado', value: money.full(flow.net[index]!) },
-    ...(flow.aside[index] !== 0 ? [{ name: 'Aparte del gasto', value: money.full(flow.aside[index]!) }] : []),
+    { color: income, name: tr('Ingresos', 'Income'), value: money.full(flow.income[index]!) },
+    { color: spending, name: tr('Gastos', 'Spending'), value: money.full(flow.spending[index]!) },
+    { color: theme.text, name: tr('Resultado', 'Result'), value: money.full(flow.net[index]!) },
+    ...(flow.aside[index] !== 0 ? [{ name: tr('Aparte del gasto', 'Set aside'), value: money.full(flow.aside[index]!) }] : []),
   ]);
   const bar = { type: 'bar', barMaxWidth: 40, barGap: '8%', cursor: 'pointer' };
   return {
@@ -261,9 +263,9 @@ export function incomeOption(slots: Slot[], flow: MonthFlow, mark: Mark | null, 
 
 export function rateOption(slots: Slot[], rates: (number | null)[], overall: number | null, mark: Mark | null, theme: Theme, money: Money) {
   const color = theme.series[2]!;
-  const text = (rate: number | null): string => (rate === null ? 'Sin ingresos' : percent(rate));
+  const text = (rate: number | null): string => (rate === null ? tr('Sin ingresos', 'No income') : percent(rate));
   const common = base(theme, slots.map(slotShort), money, (index) => slotLong(slots[index]!), (index) => [
-    { color, name: 'Ahorrado', value: text(rates[index]!) },
+    { color, name: tr('Ahorrado', 'Saved'), value: text(rates[index]!) },
   ]);
   // Un mes casi sin ingresos daría una caída enorme que aplastaría los demás: se dibuja hasta -100 %.
   const drawn = rates.map((rate) => (rate === null ? null : Math.max(-1, rate)));
@@ -375,7 +377,7 @@ export function pathChart(path: MoneyPath, colors: Map<string, string>, chosen: 
     label: text,
     item,
   });
-  const everything: Stream = { id: '', name: 'Todo el dinero', amount: path.total };
+  const everything: Stream = { id: '', name: tr('Todo el dinero', 'All the money'), amount: path.total };
 
   const nodes: object[] = path.from.map((item, index) =>
     bar(`from:${item.id}`, starts[index]!, item, theme.text, isFromLit(item), bareFrom ? { show: false } : label(midLines(item), item.amount, midWidth)));
@@ -416,7 +418,7 @@ export function pathChart(path: MoneyPath, colors: Map<string, string>, chosen: 
       trigger: 'item',
       ...tooltipStyle(theme),
       formatter: ({ data: { item } }: { data: { item: Stream } }) =>
-        tooltipBox(item.name, [{ name: 'Importe', value: `${money.full(item.amount)} · ${percent(item.amount / path.total)}` }, ...classRow(item.klass)]),
+        tooltipBox(item.name, [{ name: tr('Importe', 'Amount'), value: `${money.full(item.amount)} · ${percent(item.amount / path.total)}` }, ...classRow(item.klass)]),
     },
     series: [
       {
@@ -459,7 +461,7 @@ export function pathChart(path: MoneyPath, colors: Map<string, string>, chosen: 
 export function ageOption(slots: Slot[], ages: (number | null)[], theme: Theme, money: Money) {
   const color = theme.series[6]!;
   const common = base(theme, slots.map(slotShort), money, (index) => slotLong(slots[index]!), (index) => [
-    { color, name: 'Edad del dinero', value: ages[index] === null ? 'Sin dato' : `${ages[index]} días` },
+    { color, name: tr('Edad del dinero', 'Age of money'), value: ages[index] === null ? tr('Sin dato', 'No data') : `${ages[index]} ${tr('días', 'days')}` },
   ]);
   return {
     ...common,

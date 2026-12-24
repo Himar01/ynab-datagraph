@@ -3,6 +3,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactNode, RefObject } from 'react';
 
+import { LOCALE, tr } from '../server/language.ts';
+
 import { getRegister } from './api.ts';
 import {
   ROOT, classNameOf, groupColors, inPeriod, nameOf, netWorth, paletteOf, progressOf, shareOf, spendingIn, sum, sumBySlot, toggle, totals,
@@ -184,7 +186,7 @@ function Detail(props: PanelProps) {
         ) : (
           <span />
         )}
-        <button type="button" className="round" aria-label="Cerrar el detalle" onClick={closeDetail}>
+        <button type="button" className="round" aria-label={tr('Cerrar el detalle', 'Close the details')} onClick={closeDetail}>
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M6 6l12 12M18 6L6 18" />
           </svg>
@@ -214,10 +216,10 @@ function nameFor(model: Model, levels: Level[], scope: Period): string {
   const { kind, id } = levels.at(-1)!;
   if (isBy(kind)) return nameOf(model, kind, id);
   if (kind === 'payer') return nameOf(model, 'payee', id);
-  if (kind === 'plan') return model.plan.find((row) => row.categoryId === id)?.categoryName ?? 'Ya no existe';
-  if (kind === 'account') return model.accounts.find((account) => account.id === id)?.name ?? 'Ya no existe';
+  if (kind === 'plan') return model.plan.find((row) => row.categoryId === id)?.categoryName ?? tr('Ya no existe', 'No longer exists');
+  if (kind === 'account') return model.accounts.find((account) => account.id === id)?.name ?? tr('Ya no existe', 'No longer exists');
   if (kind === 'out' && daysIn(scope) === 1) return longDate(scope.from);
-  return { out: 'Gastos', in: 'Ingresos', net: 'Ahorrado', worth: 'Patrimonio', other: 'Otros' }[kind];
+  return { out: tr('Gastos', 'Spending'), in: tr('Ingresos', 'Income'), net: tr('Ahorrado', 'Saved'), worth: tr('Patrimonio', 'Net worth'), other: tr('Otros', 'Other') }[kind];
 }
 
 // El mismo color que en el gráfico. Lo que hay dentro conserva el de lo pulsado.
@@ -242,7 +244,7 @@ function Scope({ levels, scope, period }: DetailProps) {
       {capital(periodText(scope))}.{' '}
       {!samePeriod(scope, period) && (
         <button type="button" className="link" onClick={() => scopeDetail(levels)}>
-          Ver {periodText(period)}
+          {tr('Ver', 'See')} {periodText(period)}
         </button>
       )}
     </p>
@@ -250,14 +252,14 @@ function Scope({ levels, scope, period }: DetailProps) {
 }
 
 function UsualLine({ usual: { amount, change, other, until }, money, good }: { usual: Usual; money: Money; good: boolean }) {
-  const usually = `lo habitual${until === null ? '' : ` a día ${until}`}`;
+  const usually = tr(`lo habitual${until === null ? '' : ` a día ${until}`}`, `usual${until === null ? '' : ` by day ${until}`}`);
   return (
     <p className="usual">
       {isSame(change) ? (
-        `Igual que ${other ? inPeriodText(other) : usually}`
+        `${tr('Igual que', 'Same as')} ${other ? inPeriodText(other) : usually}`
       ) : (
         <>
-          <b><Change amount={change} money={money} good={good} /></b> frente a {other ? `${money.short(amount)} ${inPeriodText(other)}` : usually}
+          <b><Change amount={change} money={money} good={good} /></b> {tr('frente a', 'compared with')} {other ? `${money.short(amount)} ${inPeriodText(other)}` : tr(usually, `the ${usually}`)}
         </>
       )}
       {!other && <span className="muted"> ({money.short(amount)})</span>}
@@ -291,7 +293,7 @@ function Year({ months, values, note, mean = null, ...props }: DetailProps & { m
       </div>
       <p className="muted">
         {note}
-        {mean !== null && `. Media, ${money.short(mean)} al mes`}.
+        {mean !== null && tr(`. Media, ${money.short(mean)} al mes`, `. Average, ${money.short(mean)} a month`)}.
       </p>
     </>
   );
@@ -335,11 +337,11 @@ function FlowDetail(props: DetailProps) {
       </p>
       {!isDay && <Scope {...props} />}
       {usual && !isDay && <UsualLine usual={usual} money={money} good={isIncome || kind === 'net' ? usual.change >= 0 : usual.change <= 0} />}
-      {!isDay && <Year {...props} months={months} values={values} mean={meanOf(model, months, values)} note={`Últimos ${months.length} meses`} />}
+      {!isDay && <Year {...props} months={months} values={values} mean={meanOf(model, months, values)} note={tr(`Últimos ${months.length} meses`, `Last ${months.length} months`)} />}
       {kind === 'net' && <NetRows {...props} />}
       {pieces.length > 0 && by && (pieces.length > 1 || by === 'category' || by === 'group') && (
         <>
-          <h2>{by === 'payer' ? 'De dónde viene' : BY_NAMES[by]}</h2>
+          <h2>{by === 'payer' ? tr('De dónde viene', 'Where it comes from') : BY_NAMES[by]}</h2>
           <Rows
             view={view}
             inside={levels}
@@ -347,7 +349,7 @@ function FlowDetail(props: DetailProps) {
           />
           {cut && (
             <button type="button" className="link more" onClick={() => setWhole(true)}>
-              Ver los {pieces.length}
+              {tr('Ver los', 'Show all')} {pieces.length}
             </button>
           )}
         </>
@@ -355,10 +357,10 @@ function FlowDetail(props: DetailProps) {
       {kind !== 'net' && (
         <>
           <h2>
-            Movimientos <small>{list.length.toLocaleString('es-ES')}</small>
+            {tr('Movimientos', 'Transactions')} <small>{list.length.toLocaleString(LOCALE)}</small>
           </h2>
           {list.length === 0 ? (
-            <p className="muted">Ninguno en estas fechas.</p>
+            <p className="muted">{tr('Ninguno en estas fechas.', 'None in these dates.')}</p>
           ) : (
             <Lines key={view.dr} list={list} today={model.today} amount={(line) => <Spent amount={line.amount} income={isIncome} money={money} />} />
           )}
@@ -391,8 +393,8 @@ function Share({ model, view, flows, levels, base, scope, seen, total }: DetailP
   if (share === null) return null;
   const { place } = levelIn({ model, view });
   const last = outer.at(-1);
-  const of = kind === 'payer' ? 'los ingresos' : last && last.kind !== 'out' ? nameFor(model, outer, scope) : path.group + (path.klass ?? '') !== '' && place ? place : null;
-  return <small>{percent(share)} {of ? `de ${of}` : 'del gasto'}</small>;
+  const of = kind === 'payer' ? tr('los ingresos', 'income') : last && last.kind !== 'out' ? nameFor(model, outer, scope) : path.group + (path.klass ?? '') !== '' && place ? place : null;
+  return <small>{percent(share)} {of ? tr(`de ${of}`, `of ${of}`) : tr('del gasto', 'of spending')}</small>;
 }
 
 function NetRows({ model, view, flows, scope, money, levels }: DetailProps) {
@@ -403,16 +405,16 @@ function NetRows({ model, view, flows, scope, money, levels }: DetailProps) {
   const dates = readPeriod(view.dr) ?? undefined;
   return (
     <>
-      <h2>De dónde sale</h2>
+      <h2>{tr('De dónde sale', 'Where it comes from')}</h2>
       <Rows
         view={view}
         inside={levels}
         items={[
-          { id: 'in', name: 'Ingresos', amount: income, color: theme.series[2]!, value: money.short(income), level: { kind: 'in', id: '' }, scope: dates },
-          { id: 'out', name: 'Gastos', amount: spending, color: theme.series[1]!, value: money.short(spending), level: { kind: 'out', id: '' }, scope: dates },
+          { id: 'in', name: tr('Ingresos', 'Income'), amount: income, color: theme.series[2]!, value: money.short(income), level: { kind: 'in', id: '' }, scope: dates },
+          { id: 'out', name: tr('Gastos', 'Spending'), amount: spending, color: theme.series[1]!, value: money.short(spending), level: { kind: 'out', id: '' }, scope: dates },
         ]}
       />
-      {model.settings.aside.length > 0 && <p className="muted">Lo que va aparte del gasto no cuenta aquí.</p>}
+      {model.settings.aside.length > 0 && <p className="muted">{tr('Lo que va aparte del gasto no cuenta aquí.', 'What is set aside does not count here.')}</p>}
     </>
   );
 }
@@ -432,23 +434,23 @@ function PlanDetail(props: DetailProps) {
   return (
     <>
       <p className={(inPlan ? step.available : step.change) < 0 ? 'big bad' : 'big'}>
-        {inPlan ? money.short(step.available) : money.signed(step.change)} <small>{inPlan ? 'disponible' : `en ${longMonth(month)}`}</small>
+        {inPlan ? money.short(step.available) : money.signed(step.change)} <small>{inPlan ? tr('disponible', 'available') : tr(`en ${longMonth(month)}`, `in ${longMonth(month)}`)}</small>
       </p>
-      {inPlan && <p className="muted">Al terminar {longMonth(month)}{month === model.current && ', que aún no ha acabado'}.</p>}
-      {!inPlan && month === model.current && <p className="muted">El mes aún no ha terminado.</p>}
-      <h2>Por qué ha cambiado</h2>
+      {inPlan && <p className="muted">{tr('Al terminar', 'At the end of')} {longMonth(month)}{month === model.current && tr(', que aún no ha acabado', ', which is not over yet')}.</p>}
+      {!inPlan && month === model.current && <p className="muted">{tr('El mes aún no ha terminado.', 'The month is not over yet.')}</p>}
+      <h2>{tr('Por qué ha cambiado', 'Why it changed')}</h2>
       <ul className="sums">
-        <li><span>Tenías</span> <span>{money.short(step.from)}</span></li>
-        <li><span>{step.assigned < 0 ? 'Quitaste' : 'Asignaste'}</span> <span>{money.signed(step.assigned)}</span></li>
-        <li><span>{step.spent < 0 ? 'Entró' : 'Gastaste'}</span> <span>{money.signed(0 - step.spent)}</span></li>
-        <li><b>{step.available < 0 ? 'Te has pasado' : 'Queda'}</b> <b>{money.short(step.available)}</b></li>
+        <li><span>{tr('Tenías', 'You had')}</span> <span>{money.short(step.from)}</span></li>
+        <li><span>{step.assigned < 0 ? tr('Quitaste', 'You took out') : tr('Asignaste', 'You assigned')}</span> <span>{money.signed(step.assigned)}</span></li>
+        <li><span>{step.spent < 0 ? tr('Entró', 'Came in') : tr('Gastaste', 'You spent')}</span> <span>{money.signed(0 - step.spent)}</span></li>
+        <li><b>{step.available < 0 ? tr('Te has pasado', 'Overspent') : tr('Queda', 'Left')}</b> <b>{money.short(step.available)}</b></li>
       </ul>
-      {inPlan && <Year {...props} months={months} values={progressOf(model, id, months).map((item) => item.spent)} note={`Gasto de los últimos ${months.length} meses`} />}
+      {inPlan && <Year {...props} months={months} values={progressOf(model, id, months).map((item) => item.spent)} note={tr(`Gasto de los últimos ${months.length} meses`, `Spending in the last ${months.length} months`)} />}
       <h2>
-        Movimientos <small>{list.length.toLocaleString('es-ES')}</small>
+        {tr('Movimientos', 'Transactions')} <small>{list.length.toLocaleString(LOCALE)}</small>
       </h2>
-      {list.length === 0 ? <p className="muted">Ninguno ese mes.</p> : <Lines key={month} list={list} today={model.today} amount={(line) => <Spent amount={line.amount} money={money} />} />}
-      {(view.xa.length > 0 || view.xc.length > 0) && <p className="muted">Los filtros no afectan al plan.</p>}
+      {list.length === 0 ? <p className="muted">{tr('Ninguno ese mes.', 'None that month.')}</p> : <Lines key={month} list={list} today={model.today} amount={(line) => <Spent amount={line.amount} money={money} />} />}
+      {(view.xa.length > 0 || view.xc.length > 0) && <p className="muted">{tr('Los filtros no afectan al plan.', 'Filters do not affect the plan.')}</p>}
     </>
   );
 }
@@ -470,7 +472,7 @@ function useBalances({ model, view, scope }: DetailProps, excluded: string[]) {
 function ChangeLine({ change, scope, money }: { change: number; scope: Period; money: Money }) {
   return (
     <p className="usual">
-      {isSame(change) ? `Sin cambios ${inPeriodText(scope)}` : <><b><Change amount={change} money={money} good={change >= 0} /></b> {inPeriodText(scope)}</>}
+      {isSame(change) ? `${tr('Sin cambios', 'No change')} ${inPeriodText(scope)}` : <><b><Change amount={change} money={money} good={change >= 0} /></b> {inPeriodText(scope)}</>}
     </p>
   );
 }
@@ -486,10 +488,10 @@ function WorthDetail(props: DetailProps) {
   return (
     <>
       <p className="big">{money.short(all[1]!)}</p>
-      <p className="muted">El {longDate(end)}.</p>
+      <p className="muted">{tr('El', 'On')} {longDate(end)}.</p>
       <ChangeLine change={all[1]! - all[0]!} scope={scope} money={money} />
-      <Year {...props} months={months} values={all.slice(2)} note={`Al final de cada mes, los últimos ${months.length}`} />
-      <h2>Cuentas</h2>
+      <Year {...props} months={months} values={all.slice(2)} note={tr(`Al final de cada mes, los últimos ${months.length}`, `At the end of each month, last ${months.length}`)} />
+      <h2>{tr('Cuentas', 'Accounts')}</h2>
       <Rows
         view={view}
         inside={levels}
@@ -525,16 +527,16 @@ function AccountDetail(props: DetailProps) {
   return (
     <>
       <p className="big">
-        {money.short(values[1]!)} {share !== null && <small>{percent(share)} de lo que tienes</small>}
+        {money.short(values[1]!)} {share !== null && <small>{percent(share)} {tr('de lo que tienes', 'of what you own')}</small>}
       </p>
-      <p className="muted">El {longDate(end)}.</p>
+      <p className="muted">{tr('El', 'On')} {longDate(end)}.</p>
       <ChangeLine change={values[1]! - values[0]!} scope={scope} money={money} />
-      <Year {...props} months={months} values={values.slice(2)} note={`Saldo al final de cada mes, los últimos ${months.length}`} />
+      <Year {...props} months={months} values={values.slice(2)} note={tr(`Saldo al final de cada mes, los últimos ${months.length}`, `Balance at the end of each month, last ${months.length}`)} />
       <h2>
-        Movimientos {data && <small>{list.length.toLocaleString('es-ES')}</small>}
+        {tr('Movimientos', 'Transactions')} {data && <small>{list.length.toLocaleString(LOCALE)}</small>}
       </h2>
       {failed && <p className="bad">{LOAD_ERROR}</p>}
-      {data && list.length === 0 && <p className="muted">Ninguno en estas fechas.</p>}
+      {data && list.length === 0 && <p className="muted">{tr('Ninguno en estas fechas.', 'None in these dates.')}</p>}
       {list.length > 0 && (
         <Lines
           key={view.dr}
@@ -557,13 +559,13 @@ function Foot(props: DetailProps & { chosen: Period | null }) {
   const own = itemIdOf(levels[0]!);
   const others = shown?.filter((item) => item !== own) ?? [];
   const buttons = [
-    larger && <button key="large" type="button" onClick={() => go({ ...larger, det: '', dr: '' })}>Ver en grande</button>,
+    larger && <button key="large" type="button" onClick={() => go({ ...larger, det: '', dr: '' })}>{tr('Ver en grande', 'Open in full')}</button>,
     others.some((item) => !view.off.includes(item)) && (
-      <button key="only" type="button" onClick={() => go({ off: others, det: '', dr: '' })}>Dejar solo</button>
+      <button key="only" type="button" onClick={() => go({ off: others, det: '', dr: '' })}>{tr('Dejar solo', 'Keep only this')}</button>
     ),
-    shown?.includes(own) && !view.off.includes(own) && <button key="off" type="button" onClick={() => go({ off: toggle(view.off, own), det: '', dr: '' })}>Quitar</button>,
+    shown?.includes(own) && !view.off.includes(own) && <button key="off" type="button" onClick={() => go({ off: toggle(view.off, own), det: '', dr: '' })}>{tr('Quitar', 'Remove')}</button>,
     kind === 'account' && model.accounts.some((account) => account.id === id) && (
-      <a key="compare" className="button" href={linkTo(view, { ...LOCAL, s: 'ajustes', tab: 'mov', a: id })}>Comparar con YNAB</a>
+      <a key="compare" className="button" href={linkTo(view, { ...LOCAL, s: 'ajustes', tab: 'mov', a: id })}>{tr('Comparar con YNAB', 'Compare with YNAB')}</a>
     ),
   ].filter(Boolean) as ReactNode[];
   return buttons.length > 0 && <div className="panel-foot">{buttons}</div>;

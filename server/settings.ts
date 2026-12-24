@@ -3,6 +3,7 @@
 
 import { DatabaseSync } from 'node:sqlite';
 
+import { tr } from './language.ts';
 import { VisibleError } from './errors.ts';
 
 export interface Settings {
@@ -50,7 +51,7 @@ const isIdList = (value: unknown): value is string[] =>
 export function checkSettings(value: unknown): Settings {
   // Los guardados antes de la v0.9 no tienen `follow`.
   const { aside, classNames, follow = [] } = (value ?? {}) as Record<string, unknown>;
-  const invalid = new VisibleError('Los ajustes no tienen el formato esperado.');
+  const invalid = new VisibleError(tr('Los ajustes no tienen el formato esperado.', 'The settings do not have the expected format.'));
   if (!isIdList(aside) || !isIdList(follow)) throw invalid;
   if (typeof classNames !== 'object' || classNames === null || Array.isArray(classNames)) throw invalid;
   const names = Object.entries(classNames);

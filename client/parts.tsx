@@ -3,6 +3,8 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 
+import { LOCALE, tr } from '../server/language.ts';
+
 import {
   NONE, byClassAmount, className, classIdOf, classNameOf, classesOf, nameOf, shareOf, sum, toggle,
 } from './calc.ts';
@@ -101,10 +103,10 @@ export function FilterBar({ context, datesOnly = false }: { context: Context; da
         <LengthFilter length={view.r === '' ? lengthOf(view) : -1} onChange={(n) => go({ n, r: '', dr: '' })} />
         {!datesOnly && (
           <>
-            <PickMenu title="Cuentas" noun="cuenta" parts={accounts} marked={marksOf(accounts, view.xa)} onDone={(marked) => go({ xa: exclusionsOf(accounts, marked) })} />
+            <PickMenu title={tr('Cuentas', 'Accounts')} noun={tr('cuenta', 'account')} parts={accounts} marked={marksOf(accounts, view.xa)} onDone={(marked) => go({ xa: exclusionsOf(accounts, marked) })} />
             <PickMenu
-              title="Categorías"
-              noun="categoría"
+              title={tr('Categorías', 'Categories')}
+              noun={tr('categoría', 'category')}
               searchable
               parts={categories}
               marked={marksOf(categories, view.xc)}
@@ -143,7 +145,7 @@ const FiltersButton = ({ active }: { active: boolean }) => (
   <button
     type="button"
     className="round only-narrow"
-    aria-label={active ? 'Ver los filtros. Hay alguno puesto' : 'Ver los filtros'}
+    aria-label={active ? tr('Ver los filtros. Hay alguno puesto', 'See the filters. Some are on') : tr('Ver los filtros', 'See the filters')}
     onClick={() => {
       const start = pageStart();
       window.scrollTo({ top: window.scrollY < start - 8 ? start : 0, behavior: isCalm() ? 'auto' : 'smooth' });
@@ -167,22 +169,22 @@ export const MenuPart = ({ name, children }: { name: string; children: ReactNode
 // Dice qué se está viendo, y deja quitarlo (INT-6, INT-30).
 function ActiveFilters({ view, accounts, categories }: { view: View; accounts: PickPart[]; categories: PickPart[] }) {
   const chips = [
-    ...chipsOf(accounts, view.xa, 'cuentas').map(({ text, excluded }) => ({ text, remove: () => go({ xa: excluded }) })),
-    ...chipsOf(categories, view.xc, 'categorías').map(({ text, excluded }) => ({ text, remove: () => go({ xc: excluded }) })),
+    ...chipsOf(accounts, view.xa, tr('cuentas', 'accounts')).map(({ text, excluded }) => ({ text, remove: () => go({ xa: excluded }) })),
+    ...chipsOf(categories, view.xc, tr('categorías', 'categories')).map(({ text, excluded }) => ({ text, remove: () => go({ xc: excluded }) })),
   ];
   if (chips.length === 0 && view.r === '') return null;
   return (
-    <ul className="chips" aria-label="Filtros activos">
+    <ul className="chips" aria-label={tr('Filtros activos', 'Active filters')}>
       {chips.map(({ text, remove }) => (
         <li key={text}>
-          <button type="button" onClick={remove} aria-label={`Quitar el filtro: ${text}`}>
+          <button type="button" onClick={remove} aria-label={tr(`Quitar el filtro: ${text}`, `Remove the filter: ${text}`)}>
             <span>{text}</span> <span aria-hidden="true">×</span>
           </button>
         </li>
       ))}
       <li>
         <button type="button" className="link" onClick={() => go({ n: -1, r: '', dr: '', xa: [], xc: [] })}>
-          {chips.length > 0 ? 'Quitar filtros' : 'Volver a hoy'}
+          {chips.length > 0 ? tr('Quitar filtros', 'Clear filters') : tr('Volver a hoy', 'Back to today')}
         </button>
       </li>
     </ul>
@@ -272,7 +274,7 @@ export function Rows({ items, view, off, diverging = false, inside = [] }: {
           <li key={id} data-id={id} className={shown ? undefined : 'off'}>
             {heading && <b className="heading">{heading}</b>}
             {off && (
-              <button type="button" className="toggle" aria-pressed={shown} aria-label={`${shown ? 'Quitar' : 'Devolver'} ${name}`} title={shown ? 'Quitar' : 'Devolver'} onClick={() => go({ off: toggle(off, id) })}>
+              <button type="button" className="toggle" aria-pressed={shown} aria-label={`${shown ? tr('Quitar', 'Remove') : tr('Devolver', 'Bring back')} ${name}`} title={shown ? tr('Quitar', 'Remove') : tr('Devolver', 'Bring back')} onClick={() => go({ off: toggle(off, id) })}>
                 <i style={{ borderColor: color, background: shown ? color : undefined }} />
               </button>
             )}
@@ -284,7 +286,7 @@ export function Rows({ items, view, off, diverging = false, inside = [] }: {
               <div className="row">{content}</div>
             )}
             {into && (
-              <button type="button" className="round enter-row" aria-label={`Entrar en ${name}`} title={`Entrar en ${name}`} onClick={() => go(into)}>
+              <button type="button" className="round enter-row" aria-label={tr(`Entrar en ${name}`, `Go into ${name}`)} title={tr(`Entrar en ${name}`, `Go into ${name}`)} onClick={() => go(into)}>
                 <Arrow />
               </button>
             )}
@@ -299,7 +301,7 @@ export function Rows({ items, view, off, diverging = false, inside = [] }: {
 export const SetHeading = ({ name, total, into }: { name: string; total: ReactNode; into?: Partial<View> | null }) => (
   <>
     {into ? (
-      <button type="button" className="into" aria-label={`Entrar en ${name}`} onClick={() => go(into)}>
+      <button type="button" className="into" aria-label={tr(`Entrar en ${name}`, `Go into ${name}`)} onClick={() => go(into)}>
         <span>{name}</span> <Arrow />
       </button>
     ) : (
@@ -333,10 +335,10 @@ export function HiddenNote({ amounts, off, money }: { amounts: { id: string; amo
   return (
     <p className="hidden-note">
       <span>
-        Quedan <b>{money.short(sum(visible.map((item) => item.amount)))}</b>
+        {tr('Quedan', 'Remaining:')} <b>{money.short(sum(visible.map((item) => item.amount)))}</b>
       </span>
       <button type="button" className="strong" onClick={() => go({ off: [] })}>
-        Mostrar todo ({plural(hidden, 'quitado', 'quitados')})
+        {tr('Mostrar todo', 'Show all')} ({plural(hidden, tr('quitado', 'removed'), tr('quitados', 'removed'))})
       </button>
     </p>
   );
@@ -379,7 +381,7 @@ export function Lines({ list, amount, first = 6, today }: { list: Line[]; amount
       </ul>
       {left > 0 && (
         <button type="button" className="link more" onClick={() => setShown(shown + MORE)}>
-          {left <= MORE ? `Ver los ${list.length}` : `Ver ${MORE} más de los ${list.length.toLocaleString('es-ES')}`}
+          {left <= MORE ? tr(`Ver los ${list.length}`, `Show all ${list.length}`) : tr(`Ver ${MORE} más de los ${list.length.toLocaleString(LOCALE)}`, `Show ${MORE} more of ${list.length.toLocaleString(LOCALE)}`)}
         </button>
       )}
     </>
@@ -419,8 +421,8 @@ export function ChartOrTable({ id, view, chart, head, rows, children }: {
       <div className="chart-head">
         <div>{children}</div>
         <Segmented
-          label="Ver como"
-          options={[{ value: 0, text: 'Gráfico' }, { value: 1, text: 'Tabla' }]}
+          label={tr('Ver como', 'View as')}
+          options={[{ value: 0, text: tr('Gráfico', 'Chart') }, { value: 1, text: tr('Tabla', 'Table') }]}
           value={asTable ? 1 : 0}
           onChange={(value) => go({ t: value === (asTable ? 1 : 0) ? view.t : toggle(view.t, id) })}
         />
@@ -432,7 +434,7 @@ export function ChartOrTable({ id, view, chart, head, rows, children }: {
 
 function DataTable({ head, rows }: { head: ReactNode[]; rows: ReactNode[][] }) {
   return (
-    <div className="table" tabIndex={0} role="region" aria-label="Tabla de datos">
+    <div className="table" tabIndex={0} role="region" aria-label={tr('Tabla de datos', 'Data table')}>
       <table>
         <thead>
           <tr>
@@ -456,7 +458,7 @@ function DataTable({ head, rows }: { head: ReactNode[]; rows: ReactNode[][] }) {
 }
 
 // Aviso de que algún mes no está entero.
-export const CutNote = ({ slots }: { slots: Slot[] }) => (slots.some((slot) => slot.cut) ? <> * Mes incompleto: solo cuentan los días elegidos.</> : null);
+export const CutNote = ({ slots }: { slots: Slot[] }) => (slots.some((slot) => slot.cut) ? <> {tr('* Mes incompleto: solo cuentan los días elegidos.', '* Incomplete month: only the chosen days count.')}</> : null);
 
 // El signo y la flecha dicen lo mismo que el color (CAL-5).
 // Lo que se vería como «0 €» no ha cambiado.
@@ -467,7 +469,7 @@ export function Change({ amount, money, good }: { amount: number; money: Money; 
   return (
     <span className={good ? 'good' : 'bad'}>
       <span aria-hidden="true">{amount > 0 ? '▲' : '▼'}</span> {money.short(Math.abs(amount))}
-      <span className="sr-only">{amount > 0 ? ' más' : ' menos'}</span>
+      <span className="sr-only">{amount > 0 ? tr(' más', ' more') : tr(' menos', ' less')}</span>
     </span>
   );
 }
@@ -490,15 +492,15 @@ export function Trail({ view, model }: { view: View; model: Model }) {
   // Se ve la clase del grupo aunque no se haya entrado por ella.
   const klass = view.l || (view.g !== '' && !model.settings.aside.includes(view.g) && classesOf(model).length > 0 ? classIdOf(model, view.g) : '');
   const steps = [
-    { name: 'Todos los gastos', href: linkTo(view, { ...back, l: '', g: '', c: '', by: outermost(view) }) },
+    { name: tr('Todos los gastos', 'All spending'), href: linkTo(view, { ...back, l: '', g: '', c: '', by: outermost(view) }) },
     ...(klass !== '' ? [{ name: className(model, klass), href: linkTo(view, { ...back, l: klass, g: '', c: '', by: view.l !== '' && view.g !== '' ? outside(view) : '' }) }] : []),
     ...(view.g !== '' ? [{ name: nameOf(model, 'group', view.g), href: linkTo(view, { ...back, c: '', by: outside(view) }) }] : []),
     ...(view.c !== '' && view.c !== view.g ? [{ name: nameOf(model, 'category', view.c), href: linkTo(view, back) }] : []),
     ...(view.p !== '' ? [{ name: nameOf(model, 'payee', view.p), href: '' }] : []),
-    ...(view.o > 0 && view.s === 'gastos' ? [{ name: 'Otros', href: '' }] : []),
+    ...(view.o > 0 && view.s === 'gastos' ? [{ name: tr('Otros', 'Other'), href: '' }] : []),
   ];
   return (
-    <nav aria-label="Nivel" className="trail">
+    <nav aria-label={tr('Nivel', 'Level')} className="trail">
       <ol>
         {steps.map((step, index) => (
           <li key={index}>{index === steps.length - 1 ? <b aria-current="page">{step.name}</b> : <a href={step.href}>{step.name}</a>}</li>
@@ -510,4 +512,4 @@ export function Trail({ view, model }: { view: View; model: Model }) {
 
 // ---------- Niveles del gasto ----------
 
-export const BY_NAMES: Record<By, string> = { class: 'Clases', group: 'Grupos', category: 'Categorías', payee: 'Beneficiarios' };
+export const BY_NAMES: Record<By, string> = { class: tr('Clases', 'Classes'), group: tr('Grupos', 'Groups'), category: tr('Categorías', 'Categories'), payee: tr('Beneficiarios', 'Payees') };

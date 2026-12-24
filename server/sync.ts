@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 
+import { tr } from './language.ts';
 import { countChanges, fullDownload, watchChanges } from './changes.ts';
 import type { ChangeCounts, Changes } from './changes.ts';
 import { getMeta, saveExport, setMeta } from './db.ts';
@@ -44,10 +45,10 @@ export class YnabSource implements PlanSource {
 
     const plans = await this.#reader.listPlans();
     const [first] = plans;
-    if (first === undefined) throw new VisibleError('La cuenta de YNAB no tiene ningún plan.');
+    if (first === undefined) throw new VisibleError(tr('La cuenta de YNAB no tiene ningún plan.', 'The YNAB account has no plan.'));
     if (plans.length > 1) {
       const options = plans.map((plan) => `${plan.name} (${plan.id})`).join(', ');
-      throw new VisibleError(`Hay varios planes. Indica cuál usar en YNAB_PLAN_ID: ${options}`);
+      throw new VisibleError(tr(`Hay varios planes. Indica cuál usar en YNAB_PLAN_ID: ${options}`, `There are several plans. Say which one to use in YNAB_PLAN_ID: ${options}`));
     }
     return first.id;
   }
@@ -180,8 +181,8 @@ export class SyncService {
       if (error instanceof VisibleError) {
         this.#error = error.message;
       } else {
-        console.error('Error al sincronizar:', error);
-        this.#error = 'No se ha podido actualizar. El detalle está en el registro del contenedor.';
+        console.error(tr('Error al sincronizar:', 'Failed to sync:'), error);
+        this.#error = tr('No se ha podido actualizar. El detalle está en el registro del contenedor.', 'Could not refresh. The details are in the container log.');
       }
       return null;
     }

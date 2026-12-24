@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 
+import { tr } from '../../server/language.ts';
+
 import { NONE, ROOT, biggestChanges, breakdown, monthFlow, monthSummary, netWorth, planOf, sum, totals } from '../calc.ts';
 import type { MonthFlow } from '../calc.ts';
 import { Chart } from '../Chart.tsx';
@@ -26,7 +28,7 @@ export function Resumen(props: SectionProps) {
   const { pace, income, spending, typicalSpending } = summary;
   const ongoing = month === model.current;
   const name = monthName(month);
-  const label = ongoing ? 'Este mes' : longMonth(month);
+  const label = ongoing ? tr('Este mes', 'This month') : longMonth(month);
   const day = pace.current.length;
 
   const size = Math.max(pace.average.length, day);
@@ -44,10 +46,13 @@ export function Resumen(props: SectionProps) {
 
   const headline =
     difference === null
-      ? `Gastos de ${name}`
+      ? tr(`Gastos de ${name}`, `Spending in ${name}`)
       : similar
-        ? ongoing ? 'Vas gastando lo habitual' : `En ${name} gastaste lo habitual`
-        : `${ongoing ? 'Vas gastando' : `En ${name} gastaste`} ${difference < 0 ? 'menos' : 'más'} de lo habitual`;
+        ? ongoing ? tr('Vas gastando lo habitual', 'You are spending as usual') : tr(`En ${name} gastaste lo habitual`, `In ${name} you spent as usual`)
+        : tr(
+            `${ongoing ? 'Vas gastando' : `En ${name} gastaste`} ${difference < 0 ? 'menos' : 'más'} de lo habitual`,
+            `${ongoing ? 'You are spending' : `In ${name} you spent`} ${difference < 0 ? 'less' : 'more'} than usual`,
+          );
 
   const worth = useMemo(() => {
     const months = [addMonths(month, -1), month].filter((item) => item >= model.months[0]!);
@@ -65,10 +70,12 @@ export function Resumen(props: SectionProps) {
         <div>
           <h1>{headline}</h1>
           <p className="lead">
-            {ongoing ? 'Llevas' : 'Gastaste'} <b>{money.short(spending)}</b> en {name}.
+            {ongoing ? tr('Llevas', 'You have spent') : tr('Gastaste', 'You spent')} <b>{money.short(spending)}</b> {tr('en', 'in')} {name}.
             {typicalSpending !== null &&
-              (ongoing ? ` A día ${day} sueles llevar ${money.short(typicalSpending)}.` : ` La media de los meses anteriores es ${money.short(typicalSpending)}.`)}
-            {monthsIn(period).length > 1 && ' El Resumen enseña un solo mes: el último de las fechas elegidas.'}
+              (ongoing
+                ? tr(` A día ${day} sueles llevar ${money.short(typicalSpending)}.`, ` By day ${day} you have usually spent ${money.short(typicalSpending)}.`)
+                : tr(` La media de los meses anteriores es ${money.short(typicalSpending)}.`, ` The average of earlier months is ${money.short(typicalSpending)}.`))}
+            {monthsIn(period).length > 1 && tr(' El Resumen enseña un solo mes: el último de las fechas elegidas.', ' The Overview shows a single month: the last of the chosen dates.')}
           </p>
         </div>
         <ChartOrTable
@@ -76,13 +83,13 @@ export function Resumen(props: SectionProps) {
           view={view}
           chart={
             <Chart
-              label="Gasto acumulado día a día, comparado con lo habitual"
+              label={tr('Gasto acumulado día a día, comparado con lo habitual', 'Running total of spending day by day, compared with usual')}
               option={option}
               compare={compare}
               onClick={({ index }) => index < day && openDetail([{ kind: 'out', id: '' }], { from: scope.from, to: `${month}-${String(index + 1).padStart(2, '0')}` })}
             />
           }
-          head={['Día', label, 'Lo habitual']}
+          head={[tr('Día', 'Day'), label, tr('Lo habitual', 'Usual')]}
           rows={Array.from({ length: size }, (_, index) => [
             String(index + 1),
             index < day ? money.full(pace.current[index]!) : '',
@@ -90,9 +97,12 @@ export function Resumen(props: SectionProps) {
           ])}
         >
           <p className="muted">
-            Línea continua: {ongoing ? 'este mes' : name}.
+            {tr('Línea continua', 'Solid line')}: {ongoing ? tr('este mes', 'this month') : name}.
             {pace.averageMonths > 0 &&
-              ` Discontinua: ${pace.averageMonths === 1 ? 'el mes anterior' : `media de los ${pace.averageMonths} meses anteriores`}.`}
+              tr(
+                ` Discontinua: ${pace.averageMonths === 1 ? 'el mes anterior' : `media de los ${pace.averageMonths} meses anteriores`}.`,
+                ` Dashed: ${pace.averageMonths === 1 ? 'the month before' : `average of the ${pace.averageMonths} months before`}.`,
+              )}
           </p>
         </ChartOrTable>
       </div>
@@ -100,24 +110,24 @@ export function Resumen(props: SectionProps) {
       <Review {...props} />
 
       <div className="figures">
-        <Figure name="Gastado" value={money.short(spending)} kind="out" view={view} scope={scope}>
+        <Figure name={tr('Gastado', 'Spent')} value={money.short(spending)} kind="out" view={view} scope={scope}>
           {difference !== null && (
             <>
-              <Change amount={difference} money={money} good={difference <= 0} /> frente a lo habitual
+              <Change amount={difference} money={money} good={difference <= 0} /> {tr('frente a lo habitual', 'compared with usual')}
             </>
           )}
         </Figure>
-        <Figure name="Ingresado" value={money.short(income)} kind="in" view={view} scope={scope}>
-          {summary.averageIncome !== null && `Media mensual: ${money.short(summary.averageIncome)}`}
+        <Figure name={tr('Ingresado', 'Earned')} value={money.short(income)} kind="in" view={view} scope={scope}>
+          {summary.averageIncome !== null && tr(`Media mensual: ${money.short(summary.averageIncome)}`, `Monthly average: ${money.short(summary.averageIncome)}`)}
         </Figure>
-        <Figure name="Ahorrado" value={money.short(income - spending)} kind="net" view={view} scope={scope}>
-          {income > 0 ? `${percent((income - spending) / income)} de lo ingresado` : 'Sin ingresos este mes'}
-          {averageRate && `, media ${averageRate}`}
+        <Figure name={tr('Ahorrado', 'Saved')} value={money.short(income - spending)} kind="net" view={view} scope={scope}>
+          {income > 0 ? `${percent((income - spending) / income)} ${tr('de lo ingresado', 'of income')}` : tr('Sin ingresos este mes', 'No income this month')}
+          {averageRate && `, ${tr('media', 'average')} ${averageRate}`}
         </Figure>
-        <Figure name="Patrimonio" value={money.short(worth.at(-1) ?? 0)} kind="worth" view={view} scope={scope}>
+        <Figure name={tr('Patrimonio', 'Net worth')} value={money.short(worth.at(-1) ?? 0)} kind="worth" view={view} scope={scope}>
           {worthChange !== null && (
             <>
-              <Change amount={worthChange} money={money} good={worthChange >= 0} /> en {name}
+              <Change amount={worthChange} money={money} good={worthChange >= 0} /> {tr('en', 'in')} {name}
             </>
           )}
         </Figure>
@@ -151,14 +161,14 @@ function Review({ model, view, money, month, flows }: SectionProps) {
   if (loose.length + over.length === 0) return null;
   return (
     <div className="notice review">
-      <b>Por revisar</b>
+      <b>{tr('Por revisar', 'To review')}</b>
       {loose.length > 0 && (
         <button type="button" className="link" onClick={() => openDetail([{ kind: 'group', id: NONE }], wholeMonths(month))}>
-          {plural(loose.length, 'movimiento', 'movimientos')} sin categoría ({money.short(sum(loose.map((flow) => flow.amount)))})
+          {plural(loose.length, tr('movimiento sin categoría', 'uncategorized transaction'), tr('movimientos sin categoría', 'uncategorized transactions'))} ({money.short(sum(loose.map((flow) => flow.amount)))})
         </button>
       )}
       {over.length > 0 && (
-        <a href={linkTo(view, { ...LOCAL, s: 'gastos', tab: 'plan' })}>{plural(over.length, 'categoría excedida', 'categorías excedidas')}</a>
+        <a href={linkTo(view, { ...LOCAL, s: 'gastos', tab: 'plan' })}>{plural(over.length, tr('categoría excedida', 'overspent category'), tr('categorías excedidas', 'overspent categories'))}</a>
       )}
     </div>
   );
@@ -174,9 +184,9 @@ function TopGroups({ model, view, money, month, flows }: SectionProps) {
   const spent = series.filter((item) => item.total > 0);
   const [top, left] = [spent.slice(0, TOP), spent.slice(TOP)];
   return (
-    <Card title="¿En qué se me va?" note="Pulsa un grupo para ver su detalle.">
+    <Card title={tr('¿En qué se me va?', 'Where does it go?')} note={tr('Pulsa un grupo para ver su detalle.', 'Select a group for its details.')}>
       {top.length === 0 ? (
-        <p>Sin gastos este mes.</p>
+        <p>{tr('Sin gastos este mes.', 'No spending this month.')}</p>
       ) : (
         <>
           <Rows
@@ -198,7 +208,7 @@ function TopGroups({ model, view, money, month, flows }: SectionProps) {
           />
           {left.length > 0 && (
             <p className="muted">
-              Y {plural(left.length, 'grupo más', 'grupos más')}, con {money.short(sum(left.map((item) => item.total)))}.
+              {tr('Y', 'And')} {plural(left.length, tr('grupo más', 'more group'), tr('grupos más', 'more groups'))}, {tr('con', 'with')} {money.short(sum(left.map((item) => item.total)))}.
             </p>
           )}
         </>
@@ -212,11 +222,14 @@ function Changes({ model, view, money, month, flows }: SectionProps) {
   const day = Number(model.today.slice(8, 10));
   return (
     <Card
-      title="¿Qué ha cambiado?"
-      note={`Frente a la media de los meses anteriores${month === model.current ? `, hasta el día ${day}` : ''}.`}
+      title={tr('¿Qué ha cambiado?', 'What has changed?')}
+      note={tr(
+        `Frente a la media de los meses anteriores${month === model.current ? `, hasta el día ${day}` : ''}.`,
+        `Compared with the average of earlier months${month === model.current ? `, up to day ${day}` : ''}.`,
+      )}
     >
       {changes.length === 0 ? (
-        <p>Todavía no hay meses anteriores con los que comparar.</p>
+        <p>{tr('Todavía no hay meses anteriores con los que comparar.', 'There are no earlier months to compare with yet.')}</p>
       ) : (
         <Rows
           diverging
@@ -225,8 +238,8 @@ function Changes({ model, view, money, month, flows }: SectionProps) {
             id: item.id,
             name: item.name,
             // Un gasto anual no es una subida inesperada: se dice si el año pasado también lo hubo.
-            note: `${money.short(item.now)}, media ${money.short(item.before)}${
-              item.change > 0 && item.lastYear > item.before ? `. En ${longMonth(addMonths(month, -12))}: ${money.short(item.lastYear)}` : ''
+            note: `${money.short(item.now)}, ${tr('media', 'average')} ${money.short(item.before)}${
+              item.change > 0 && item.lastYear > item.before ? `. ${tr('En', 'In')} ${longMonth(addMonths(month, -12))}: ${money.short(item.lastYear)}` : ''
             }`,
             amount: item.change,
             color: item.change > 0 ? 'var(--bad)' : 'var(--good)',
@@ -251,12 +264,12 @@ function LastMonths({ model, view, money, month, flows }: SectionProps) {
   const option = useMemo(() => incomeOption(slots, flow, mark, theme, money), [slots, flow, mark, theme, money]);
   const compare = useMemo(() => compareNet(slots, flow, model.today, money), [slots, flow, model, money]);
   return (
-    <Card title="¿Gasto menos de lo que gano?">
+    <Card title={tr('¿Gasto menos de lo que gano?', 'Do I spend less than I earn?')}>
       <ChartOrTable
         id="meses"
         view={view}
-        chart={<Chart label="Ingresos y gastos de los últimos meses" option={option} compare={compare} onClick={({ index, series }) => openDetail([flowLevel(series)], datesOf(slots[index]!))} />}
-        head={['Mes', 'Ingresos', 'Gastos', 'Resultado']}
+        chart={<Chart label={tr('Ingresos y gastos de los últimos meses', 'Income and spending of the last months')} option={option} compare={compare} onClick={({ index, series }) => openDetail([flowLevel(series)], datesOf(slots[index]!))} />}
+        head={[tr('Mes', 'Month'), tr('Ingresos', 'Income'), tr('Gastos', 'Spending'), tr('Resultado', 'Result')]}
         rows={slots.map((slot, index) => [slotShort(slot), money.full(flow.income[index]!), money.full(flow.spending[index]!), money.full(flow.net[index]!)]).reverse()}
       >
         <IncomeKey />
@@ -271,15 +284,15 @@ export const flowMark = ({ kind }: Level): string | null => (kind === 'net' ? ''
 
 // Al arrastrar se compara el resultado, que es la línea del gráfico.
 export const compareNet = (slots: Slot[], flow: MonthFlow, today: string, money: Money) =>
-  compareSlots(slots, flow.net, inMoney(money, 1), { today, what: 'Lo que te queda', grows: true, columns: true });
+  compareSlots(slots, flow.net, inMoney(money, 1), { today, what: tr('Lo que te queda', 'What you keep'), grows: true, columns: true });
 
 export const IncomeKey = () => {
   const theme = useTheme();
   return (
     <p className="muted key">
-      <span><i style={{ background: theme.series[2] }} /> Ingresos</span>
-      <span><i style={{ background: theme.series[1] }} /> Gastos</span>
-      <span><i className="line" /> Resultado</span>
+      <span><i style={{ background: theme.series[2] }} /> {tr('Ingresos', 'Income')}</span>
+      <span><i style={{ background: theme.series[1] }} /> {tr('Gastos', 'Spending')}</span>
+      <span><i className="line" /> {tr('Resultado', 'Result')}</span>
     </p>
   );
 };
@@ -291,16 +304,16 @@ function NextPayments({ model, view, money }: SectionProps) {
   const shown = all ? list : list.slice(0, TOP + 1);
   return (
     <Card
-      title="¿Qué tengo que pagar?"
+      title={tr('¿Qué tengo que pagar?', 'What do I have to pay?')}
       note={
         list.length > 0 && (
           <>
-            Próximos 30 días: <b>{money.short(total(-1))}</b> en pagos{total(1) > 0 && ` y ${money.short(total(1))} en ingresos`}.
+            {tr('Próximos 30 días', 'Next 30 days')}: <b>{money.short(total(-1))}</b> {tr('en pagos', 'in payments')}{total(1) > 0 && tr(` y ${money.short(total(1))} en ingresos`, ` and ${money.short(total(1))} in income`)}.
           </>
         )
       }
     >
-      {list.length === 0 && <p>No hay nada programado en YNAB para los próximos 30 días.</p>}
+      {list.length === 0 && <p>{tr('No hay nada programado en YNAB para los próximos 30 días.', 'Nothing is scheduled in YNAB for the next 30 days.')}</p>}
       <ul className="payments">
         {shown.map((item, index) => (
           <li key={index}>
@@ -315,7 +328,7 @@ function NextPayments({ model, view, money }: SectionProps) {
       </ul>
       {list.length > shown.length && (
         <button type="button" className="link" onClick={() => setAll(true)}>
-          Ver los {list.length}
+          {tr('Ver los', 'Show all')} {list.length}
         </button>
       )}
     </Card>

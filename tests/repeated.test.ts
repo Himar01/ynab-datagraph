@@ -1,6 +1,8 @@
 // Movimientos repetidos (etapa 3.5): YNAB esconde la copia importada de un movimiento emparejado,
 // pero al pedir solo los cambios la manda como si fuera uno más.
 
+import './spanish.ts';
+
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 

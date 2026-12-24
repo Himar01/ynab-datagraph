@@ -1,5 +1,6 @@
 // Datos ficticios con la misma forma que los de YNAB, para probar la app sin conectar ninguna cuenta.
 
+import { tr } from './language.ts';
 import type { PlanSource } from './sync.ts';
 import type {
   Account,
@@ -35,18 +36,18 @@ const TRAVEL = demoId(109);
 const INVESTING = demoId(110);
 
 const ACCOUNTS: [string, string, string, boolean][] = [
-  [CHECKING, 'Cuenta corriente', 'checking', true],
-  [SAVINGS, 'Ahorro', 'savings', true],
-  [CARD, 'Tarjeta de crédito', 'creditCard', true],
-  [INVESTMENTS, 'Inversiones', 'otherAsset', false],
+  [CHECKING, tr('Cuenta corriente', 'Checking account'), 'checking', true],
+  [SAVINGS, tr('Ahorro', 'Savings'), 'savings', true],
+  [CARD, tr('Tarjeta de crédito', 'Credit card'), 'creditCard', true],
+  [INVESTMENTS, tr('Inversiones', 'Investments'), 'otherAsset', false],
 ];
 
 const GROUPS: [string, string, boolean, [string, string][]][] = [
   [demoId(50), 'Internal Master Category', true, [[INFLOW, 'Inflow: Ready to Assign']]],
-  [demoId(51), 'A - Gastos fijos', false, [[RENT, 'Alquiler'], [UTILITIES, 'Suministros'], [SUBSCRIPTIONS, 'Suscripciones']]],
-  [demoId(52), 'B - Día a día', false, [[GROCERIES, 'Supermercado'], [RESTAURANTS, 'Restaurantes'], [TRANSPORT, 'Transporte']]],
-  [demoId(53), 'B - Gastos variables - Ocasionales', false, [[LEISURE, 'Ocio'], [CLOTHES, 'Ropa'], [TRAVEL, 'Viajes']]],
-  [demoId(54), 'A - Ahorro e inversión', false, [[INVESTING, 'Aportación a inversiones']]],
+  [demoId(51), tr('A - Gastos fijos', 'A - Fixed costs'), false, [[RENT, tr('Alquiler', 'Rent')], [UTILITIES, tr('Suministros', 'Utilities')], [SUBSCRIPTIONS, tr('Suscripciones', 'Subscriptions')]]],
+  [demoId(52), tr('B - Día a día', 'B - Day to day'), false, [[GROCERIES, tr('Supermercado', 'Groceries')], [RESTAURANTS, tr('Restaurantes', 'Eating out')], [TRANSPORT, tr('Transporte', 'Transport')]]],
+  [demoId(53), tr('B - Gastos variables - Ocasionales', 'B - Variable costs - Occasional'), false, [[LEISURE, tr('Ocio', 'Leisure')], [CLOTHES, tr('Ropa', 'Clothing')], [TRAVEL, tr('Viajes', 'Travel')]]],
+  [demoId(54), tr('A - Ahorro e inversión', 'A - Savings and investing'), false, [[INVESTING, tr('Aportación a inversiones', 'Investment contributions')]]],
 ];
 
 export function demoId(n: number): string {
@@ -138,18 +139,18 @@ export function buildDemoPlan(today: Date): Plan {
     const inflation = 1 + index * 0.004;
     const summer = ['07', '08'].includes(month.slice(5, 7));
 
-    add(day(1), CHECKING, 'Empresa S.L.', INFLOW, index < 12 ? 2_150_000 : 2_280_000);
-    add(day(2), CHECKING, 'Casero', RENT, index < 12 ? -780_000 : -805_000);
-    add(day(5), CHECKING, 'Compañía eléctrica', UTILITIES, -euros(45, 95));
+    add(day(1), CHECKING, tr('Empresa S.L.', 'Employer Ltd.'), INFLOW, index < 12 ? 2_150_000 : 2_280_000);
+    add(day(2), CHECKING, tr('Casero', 'Landlord'), RENT, index < 12 ? -780_000 : -805_000);
+    add(day(5), CHECKING, tr('Compañía eléctrica', 'Electricity company'), UTILITIES, -euros(45, 95));
     add(day(8), CARD, 'Streaming', SUBSCRIPTIONS, index < 15 ? -12_990 : -14_990);
-    add(day(12), CARD, 'Gimnasio', SUBSCRIPTIONS, -34_900);
-    for (const n of [3, 10, 17, 24]) add(day(n), CARD, 'Supermercado', GROCERIES, -Math.round(euros(48, 92) * inflation / 10) * 10);
-    for (const n of [6, 14, 21, 27]) add(day(n), CARD, 'Restaurante', RESTAURANTS, -euros(14, 46));
-    for (const n of [4, 18]) add(day(n), CHECKING, 'Gasolinera', TRANSPORT, -euros(35, 60));
-    add(day(20), CARD, 'Cine y conciertos', LEISURE, -euros(15, 70));
-    split(day(15), CARD, 'Centro comercial', [[CLOTHES, -euros(20, 80)], [GROCERIES, -euros(10, 30)]]);
-    if (index % 4 === 2) add(day(22), CARD, 'Centro comercial', CLOTHES, 25_000);
-    if (summer) add(day(9), CARD, 'Agencia de viajes', TRAVEL, -euros(420, 760));
+    add(day(12), CARD, tr('Gimnasio', 'Gym'), SUBSCRIPTIONS, -34_900);
+    for (const n of [3, 10, 17, 24]) add(day(n), CARD, tr('Supermercado', 'Supermarket'), GROCERIES, -Math.round(euros(48, 92) * inflation / 10) * 10);
+    for (const n of [6, 14, 21, 27]) add(day(n), CARD, tr('Restaurante', 'Restaurant'), RESTAURANTS, -euros(14, 46));
+    for (const n of [4, 18]) add(day(n), CHECKING, tr('Gasolinera', 'Petrol station'), TRANSPORT, -euros(35, 60));
+    add(day(20), CARD, tr('Cine y conciertos', 'Cinema and concerts'), LEISURE, -euros(15, 70));
+    split(day(15), CARD, tr('Centro comercial', 'Shopping centre'), [[CLOTHES, -euros(20, 80)], [GROCERIES, -euros(10, 30)]]);
+    if (index % 4 === 2) add(day(22), CARD, tr('Centro comercial', 'Shopping centre'), CLOTHES, 25_000);
+    if (summer) add(day(9), CARD, tr('Agencia de viajes', 'Travel agency'), TRAVEL, -euros(420, 760));
     transfer(day(25), CHECKING, SAVINGS, null, 200_000);
     transfer(day(26), CHECKING, INVESTMENTS, INVESTING, 100_000);
     transfer(day(28), CHECKING, CARD, null, summer ? 1_100_000 : 560_000);
@@ -178,7 +179,7 @@ export function buildDemoPlan(today: Date): Plan {
 
   return {
     id: PLAN_ID,
-    name: 'Plan de demostración',
+    name: tr('Plan de demostración', 'Demo plan'),
     currency_format: {
       iso_code: 'EUR',
       decimal_digits: 2,
@@ -202,13 +203,13 @@ export function buildDemoPlan(today: Date): Plan {
 // Pagos programados con varias frecuencias.
 function buildScheduled(today: Date, payeeId: (name: string) => string): ScheduledTransaction[] {
   const rows: [string, string | null, string, number, number][] = [
-    ['Casero', RENT, 'monthly', 10, -805_000],
-    ['Compañía eléctrica', UTILITIES, 'monthly', 13, -68_000],
+    [tr('Casero', 'Landlord'), RENT, 'monthly', 10, -805_000],
+    [tr('Compañía eléctrica', 'Electricity company'), UTILITIES, 'monthly', 13, -68_000],
     ['Streaming', SUBSCRIPTIONS, 'monthly', 16, -14_990],
-    ['Gimnasio', SUBSCRIPTIONS, 'monthly', 20, -34_900],
-    ['Supermercado', GROCERIES, 'everyOtherWeek', 3, -75_000],
-    ['Aseguradora', TRANSPORT, 'yearly', 25, -312_000],
-    ['Empresa S.L.', INFLOW, 'monthly', 9, 2_280_000],
+    [tr('Gimnasio', 'Gym'), SUBSCRIPTIONS, 'monthly', 20, -34_900],
+    [tr('Supermercado', 'Supermarket'), GROCERIES, 'everyOtherWeek', 3, -75_000],
+    [tr('Aseguradora', 'Insurance company'), TRANSPORT, 'yearly', 25, -312_000],
+    [tr('Empresa S.L.', 'Employer Ltd.'), INFLOW, 'monthly', 9, 2_280_000],
   ];
   return rows.map(([payee, category, frequency, daysAhead, amount], index) => {
     const date = isoDate(new Date(today.getTime() + daysAhead * 86_400_000));

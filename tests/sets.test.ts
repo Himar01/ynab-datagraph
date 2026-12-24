@@ -1,5 +1,7 @@
 // El mosaico en conjuntos (GAS-10).
 
+import './spanish.ts';
+
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 

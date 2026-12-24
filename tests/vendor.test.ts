@@ -1,5 +1,7 @@
 // Las piezas externas aprobadas no pueden cambiar sin que falle esta prueba.
 
+import './spanish.ts';
+
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, statSync } from 'node:fs';

@@ -3,6 +3,7 @@
 import { useEffect, useRef } from 'react';
 
 import type { FullReason } from '../server/sync.ts';
+import { tr } from '../server/language.ts';
 import { DOWNLOAD_REASONS } from './format.ts';
 
 export function Loading({ reason, hasData }: { reason: FullReason | null; hasData: boolean }) {
@@ -24,15 +25,15 @@ export function Loading({ reason, hasData }: { reason: FullReason | null; hasDat
             <rect x="20" y="4.5" width="5" height="19.5" rx="1.2" fill="#00b894" />
             <path d="M4.5 16.2 16 22.6l11.5-6.4v8.6a2.7 2.7 0 0 1-2.7 2.7H7.2a2.7 2.7 0 0 1-2.7-2.7z" />
           </svg>
-          <h2 id="loading-title">Descargando todo de YNAB</h2>
+          <h2 id="loading-title">{tr('Descargando todo de YNAB', 'Downloading everything from YNAB')}</h2>
           <p>{DOWNLOAD_REASONS[reason]}</p>
           <p className="muted">
-            Puede tardar un poco.
-            {hasData && ' Si sigues mirando, verás los datos de antes hasta que termine.'}
+            {tr('Puede tardar un poco.', 'This may take a while.')}
+            {hasData && tr(' Si sigues mirando, verás los datos de antes hasta que termine.', ' If you keep looking, you will see the previous data until it finishes.')}
           </p>
           {hasData && (
             <button type="button" onClick={() => box.current!.close()}>
-              Seguir mirando
+              {tr('Seguir mirando', 'Keep looking')}
             </button>
           )}
         </>

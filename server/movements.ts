@@ -1,6 +1,8 @@
 // Movimientos tal como se ven en YNAB: también traspasos, saldos iniciales y cuentas de seguimiento.
 // Los usan el registro de cada cuenta (MOV-6) y el historial de cambios (ACT-4).
 
+import { tr } from './language.ts';
+
 import type { DatabaseSync } from 'node:sqlite';
 
 export interface Part {
@@ -71,7 +73,7 @@ function toMovement(row: Row, parts: Row[]): Movement {
     id: String(row.id),
     date: String(row.date),
     amount: Number(row.amount),
-    payee: row.target_name === null ? String(row.payee_name ?? 'Sin beneficiario') : transferText(row),
+    payee: row.target_name === null ? String(row.payee_name ?? tr('Sin beneficiario', 'No payee')) : transferText(row),
     category: parts.length > 0 ? names.join(' + ') : categoryText(row),
     account: String(row.account_name),
     memo: [row, ...parts].map((item) => item.memo).filter(Boolean).join(' · '),
@@ -79,10 +81,10 @@ function toMovement(row: Row, parts: Row[]): Movement {
   };
 }
 
-const transferText = (row: Row): string => `Traspaso ${Number(row.amount) < 0 ? 'a' : 'desde'} ${row.target_name}`;
+const transferText = (row: Row): string => `${Number(row.amount) < 0 ? tr('Traspaso a', 'Transfer to') : tr('Traspaso desde', 'Transfer from')} ${row.target_name}`;
 
 function categoryText(row: Row): string {
   const name = String(row.category_name ?? '');
-  if (name === '' || (row.category_internal === 1 && name === 'Uncategorized')) return row.target_name === null ? 'Sin categoría' : 'Traspaso';
-  return row.category_internal === 1 && name.startsWith('Inflow:') ? 'Ingreso' : name;
+  if (name === '' || (row.category_internal === 1 && name === 'Uncategorized')) return row.target_name === null ? tr('Sin categoría', 'Uncategorized') : tr('Traspaso', 'Transfer');
+  return row.category_internal === 1 && name.startsWith('Inflow:') ? tr('Ingreso', 'Income') : name;
 }

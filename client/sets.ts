@@ -1,5 +1,7 @@
 // El mosaico en conjuntos: las categorías por grupo y los grupos por clase (GAS-10). No depende del navegador: se prueba con Node.
 
+import { tr } from '../server/language.ts';
+
 import { NONE, OTHER, nameOf, sum } from './calc.ts';
 import type { By, Model, Series } from './calc.ts';
 import { groupOf, othersId, readOthers } from './detail.ts';
@@ -58,7 +60,7 @@ export function inGroups(model: Model, categories: Series[], least: number): Ite
     const items = kept.map((item): Item => ({ ...plainItem(item, 'category', 0), set: group, setName: name }));
     if (small.length < 2) return items;
     const level: Level = { kind: 'other', id: othersId('category', spent.length - small.length, group) };
-    return [...items, { ...joined(small, othersOf(group), 'Otros'), level, set: group, setName: name, inside: small.length }];
+    return [...items, { ...joined(small, othersOf(group), tr('Otros', 'Other')), level, set: group, setName: name, inside: small.length }];
   });
 }
 

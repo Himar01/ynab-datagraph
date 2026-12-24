@@ -3,6 +3,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 
+import { tr } from '../server/language.ts';
+
 import { allItems, itemsOf, markAll, searchList, stateOf, toggleMarks } from './pick.ts';
 import type { Marked, PickItem, PickPart } from './pick.ts';
 import { Check } from './pieces.tsx';
@@ -10,7 +12,7 @@ import { hasMouse, useNarrow } from './theme.ts';
 
 interface PickMenuProps {
   title: string;
-  // En singular: «cuenta» o «categoría».
+  // En singular y en el idioma de la app: «cuenta» o «categoría».
   noun: string;
   parts: PickPart[];
   marked: Marked;
@@ -120,8 +122,8 @@ function PickList({ title, noun, parts, marked: start, onDone, onCancel, searcha
           <input
             type="search"
             value={query}
-            placeholder={`Buscar ${noun}`}
-            aria-label={`Buscar ${noun}`}
+            placeholder={tr(`Buscar ${noun}`, `Find ${noun}`)}
+            aria-label={tr(`Buscar ${noun}`, `Find ${noun}`)}
             enterKeyHint="done"
             maxLength={100}
             onChange={(event) => setQuery(event.target.value)}
@@ -143,15 +145,15 @@ function PickList({ title, noun, parts, marked: start, onDone, onCancel, searcha
             ))}
           </section>
         ))}
-        {shown.length === 0 && <p className="empty">Ninguna {noun} se llama así.</p>}
+        {shown.length === 0 && <p className="empty">{tr(`Ninguna ${noun} se llama así.`, `No ${noun} has that name.`)}</p>}
       </div>
       <div className="pick-foot">
-        <p role="status">{count === 0 ? (whenNone ?? `Marca al menos una ${noun}`) : count === total ? 'Todas marcadas' : `${count} de ${total} marcadas`}</p>
+        <p role="status">{count === 0 ? (whenNone ?? tr(`Marca al menos una ${noun}`, `Select at least one ${noun}`)) : count === total ? tr('Todas marcadas', 'All selected') : tr(`${count} de ${total} marcadas`, `${count} of ${total} selected`)}</p>
         <div>
-          <button type="button" className="plain" onClick={() => setMarked(markAll(parts))}>Marcar todo</button>
-          <button type="button" className="plain" onClick={() => setMarked(new Set())}>Quitar todo</button>
-          <button type="button" className="cancel" onClick={onCancel}>Cancelar</button>
-          <button type="button" className="strong" disabled={count === 0 && whenNone === undefined} onClick={() => onDone(new Set(marked))}>Hecho</button>
+          <button type="button" className="plain" onClick={() => setMarked(markAll(parts))}>{tr('Marcar todo', 'Select all')}</button>
+          <button type="button" className="plain" onClick={() => setMarked(new Set())}>{tr('Quitar todo', 'Clear all')}</button>
+          <button type="button" className="cancel" onClick={onCancel}>{tr('Cancelar', 'Cancel')}</button>
+          <button type="button" className="strong" disabled={count === 0 && whenNone === undefined} onClick={() => onDone(new Set(marked))}>{tr('Hecho', 'Done')}</button>
         </div>
       </div>
     </div>

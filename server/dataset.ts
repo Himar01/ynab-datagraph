@@ -10,6 +10,7 @@
 
 import type { DatabaseSync } from 'node:sqlite';
 
+import { tr } from './language.ts';
 import { addDays, occurrences } from './schedule.ts';
 
 // Identifica lo que no tiene categoría o beneficiario.
@@ -156,7 +157,7 @@ export function loadDataset(db: DatabaseSync, today: string): Dataset {
     const income = row.is_income === 1;
     const uncategorized = row.is_uncategorized === 1;
     const groupId = uncategorized ? NONE : String(row.group_id);
-    groups.of({ id: groupId, name: uncategorized ? 'Sin categoría' : String(row.group_name) });
+    groups.of({ id: groupId, name: uncategorized ? tr('Sin categoría', 'Uncategorized') : String(row.group_name) });
     return [
       String(row.date),
       income ? 1 : 0,
@@ -165,12 +166,12 @@ export function loadDataset(db: DatabaseSync, today: string): Dataset {
       accountPosition.get(String(row.account_id))!,
       categories.of({
         id: uncategorized ? NONE : String(row.category_id),
-        name: uncategorized ? 'Sin categoría' : String(row.category_name),
+        name: uncategorized ? tr('Sin categoría', 'Uncategorized') : String(row.category_name),
         groupId,
       }),
       payees.of(
         row.payee_name === null
-          ? { id: NONE, name: 'Sin beneficiario' }
+          ? { id: NONE, name: tr('Sin beneficiario', 'No payee') }
           : { id: String(row.payee_id), name: String(row.payee_name) },
       ),
     ];
@@ -196,7 +197,7 @@ export function loadDataset(db: DatabaseSync, today: string): Dataset {
       occurrences(String(row.date_first), String(row.date_next), String(row.frequency), today, until).map(
         (date): Upcoming => ({
           date,
-          payee: String(row.payee_name ?? 'Sin beneficiario'),
+          payee: String(row.payee_name ?? tr('Sin beneficiario', 'No payee')),
           category: row.category_name === null || row.category_internal === 1 ? '' : String(row.category_name),
           accountId: String(row.account_id),
           amount: Number(row.amount),

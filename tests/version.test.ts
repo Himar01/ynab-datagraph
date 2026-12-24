@@ -1,3 +1,5 @@
+import './spanish.ts';
+
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { test } from 'node:test';

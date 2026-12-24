@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
 
+import { tr } from '../../server/language.ts';
+
 import { NONE, ROOT, breakdown, byClassAmount, classNameOf, moneyPath, monthFlow, rowsBy, savingsRate, spendingIn, sum, toggle } from '../calc.ts';
 import type { Flow, TableRow } from '../calc.ts';
 import { Chart } from '../Chart.tsx';
@@ -50,43 +52,45 @@ export function Flujo(props: SectionProps) {
       <Title
         note={
           <>
-            {capital(inPeriodText(period))}: {money.short(income)} de ingresos y {money.short(spending)} de gasto.{' '}
-            {income >= spending ? `Quedan ${money.short(income - spending)}.` : `Faltan ${money.short(spending - income)}.`}
+            {capital(inPeriodText(period))}: {money.short(income)} {tr('de ingresos y', 'of income and')} {money.short(spending)} {tr('de gasto.', 'of spending.')}{' '}
+            {income >= spending
+              ? tr(`Quedan ${money.short(income - spending)}.`, `${money.short(income - spending)} left over.`)
+              : tr(`Faltan ${money.short(spending - income)}.`, `${money.short(spending - income)} short.`)}
             <CutNote slots={slots} />
           </>
         }
       >
         {income <= 0
-          ? 'No hay ingresos en este periodo'
+          ? tr('No hay ingresos en este periodo', 'There is no income in this period')
           : spending > income
-            ? 'Has gastado más de lo que has ingresado'
-            : `Has gastado el ${percent(spending / income)} de lo que has ingresado`}
+            ? tr('Has gastado más de lo que has ingresado', 'You spent more than you earned')
+            : tr(`Has gastado el ${percent(spending / income)} de lo que has ingresado`, `You spent ${percent(spending / income)} of what you earned`)}
       </Title>
 
       <div className="cards">
-        <Card title="¿Gasto menos de lo que gano?">
+        <Card title={tr('¿Gasto menos de lo que gano?', 'Do I spend less than I earn?')}>
           <ChartOrTable
             id="ingresos"
             view={view}
             chart={
               <Chart
-                label={`Ingresos y gastos de cada ${byDay ? 'día' : 'mes'}`}
+                label={tr(`Ingresos y gastos de cada ${byDay ? 'día' : 'mes'}`, `Income and spending of each ${byDay ? 'day' : 'month'}`)}
                 option={pairs}
                 compare={comparePairs}
                 onClick={({ index, series }) => openDetail([flowLevel(series)], datesOf(slots[index]!))}
               />
             }
-            head={[byDay ? 'Día' : 'Mes', 'Ingresos', 'Gastos', 'Resultado']}
+            head={[byDay ? tr('Día', 'Day') : tr('Mes', 'Month'), tr('Ingresos', 'Income'), tr('Gastos', 'Spending'), tr('Resultado', 'Result')]}
             rows={slots.map((slot, index) => [slotShort(slot), money.full(flow.income[index]!), money.full(flow.spending[index]!), money.full(flow.net[index]!)]).reverse()}
           >
             <IncomeKey />
             <p className="muted"><CompareHint compare={comparePairs} byDay={byDay} /></p>
           </ChartOrTable>
         </Card>
-        <Card title="¿Cuánto consigo ahorrar?">
+        <Card title={tr('¿Cuánto consigo ahorrar?', 'How much do I manage to save?')}>
           {months.length === 1 ? (
             <p>
-              {overall === null ? 'Sin ingresos en estas fechas no se puede calcular.' : <><b>{percent(overall)}</b> de lo ingresado. Con más de un mes elegido se ve cómo cambia.</>}
+              {overall === null ? tr('Sin ingresos en estas fechas no se puede calcular.', 'It cannot be worked out without income in these dates.') : <><b>{percent(overall)}</b> {tr('de lo ingresado. Con más de un mes elegido se ve cómo cambia.', 'of income. Choose more than one month to see how it changes.')}</>}
             </p>
           ) : (
             <ChartOrTable
@@ -94,16 +98,16 @@ export function Flujo(props: SectionProps) {
               view={view}
               chart={
                 <Chart
-                  label="Parte de los ingresos que no se gasta cada mes"
+                  label={tr('Parte de los ingresos que no se gasta cada mes', 'Share of income not spent each month')}
                   option={saved}
                   compare={compareSaved}
                   onClick={({ index }) => openDetail([{ kind: 'net', id: '' }], datesOf(months[index]!))}
                 />
               }
-              head={['Mes', 'Ahorrado']}
-              rows={months.map((slot, index) => [slotShort(slot), monthly[index] === null ? 'Sin ingresos' : percent(monthly[index]!)]).reverse()}
+              head={[tr('Mes', 'Month'), tr('Ahorrado', 'Saved')]}
+              rows={months.map((slot, index) => [slotShort(slot), monthly[index] === null ? tr('Sin ingresos', 'No income') : percent(monthly[index]!)]).reverse()}
             >
-              <p className="muted">Parte de los ingresos que no se gasta.{overall !== null && ` En todo el periodo: ${percent(overall)}, la línea discontinua.`}</p>
+              <p className="muted">{tr('Parte de los ingresos que no se gasta.', 'Share of income that is not spent.')}{overall !== null && tr(` En todo el periodo: ${percent(overall)}, la línea discontinua.`, ` Over the whole period: ${percent(overall)}, the dashed line.`)}</p>
             </ChartOrTable>
           )}
         </Card>
@@ -136,16 +140,16 @@ function MoneyPath({ model, view, money, inside, period }: SectionProps) {
 
   return (
     <div className="wide-card">
-      <Card title="¿A dónde va cada euro?">
+      <Card title={tr('¿A dónde va cada euro?', 'Where does my money go?')}>
         {path.total === 0 ? (
-          <p>No hay movimientos en este periodo.</p>
+          <p>{tr('No hay movimientos en este periodo.', 'There are no transactions in this period.')}</p>
         ) : (
           <ChartOrTable
             id="recorrido"
             view={view}
             chart={
               <Chart
-                label="Recorrido del dinero, de los ingresos a las clases y a los grupos de gasto"
+                label={tr('Recorrido del dinero, de los ingresos a las clases y a los grupos de gasto', 'Path of the money, from income to classes and spending groups')}
                 option={option}
                 height={height}
                 onClick={({ data }) => {
@@ -155,7 +159,7 @@ function MoneyPath({ model, view, money, inside, period }: SectionProps) {
                 }}
               />
             }
-            head={['Destino', ...(path.to.some((item) => item.klass) ? ['Clase'] : []), 'Importe', 'Parte']}
+            head={[tr('Destino', 'Goes to'), ...(path.to.some((item) => item.klass) ? [tr('Clase', 'Class')] : []), tr('Importe', 'Amount'), tr('Parte', 'Share')]}
             rows={path.to.map((item) => [
               <Cell level={levelOf(item.id)}>{item.name}</Cell>,
               ...(path.to.some((other) => other.klass) ? [item.klass ?? ''] : []),
@@ -164,7 +168,7 @@ function MoneyPath({ model, view, money, inside, period }: SectionProps) {
             ])}
           >
             <p className="muted">
-              Sale de: {path.from.map((item) => `${item.name.toLowerCase()} (${money.short(item.amount)})`).join(' y ')}.
+              {tr('Sale de', 'Comes from')}: {path.from.map((item) => `${item.name.toLowerCase()} (${money.short(item.amount)})`).join(tr(' y ', ' and '))}.
             </p>
           </ChartOrTable>
         )}
@@ -248,27 +252,27 @@ function MonthTable({ model, view, money, inside, period }: SectionProps) {
 
   return (
     <section className="card month-table">
-      <h2>Mes a mes</h2>
+      <h2>{tr('Mes a mes', 'Month by month')}</h2>
       <p className="muted">
-        Pulsa un nombre para desplegarlo y un importe para ver su detalle.{complete < slots.length && ' La media solo cuenta meses completos.'}
+        {tr('Pulsa un nombre para desplegarlo y un importe para ver su detalle.', 'Select a name to expand it and an amount for its details.')}{complete < slots.length && tr(' La media solo cuenta meses completos.', ' The average only counts complete months.')}
       </p>
-      <div className="table" tabIndex={0} role="region" aria-label="Ingresos y gastos mes a mes">
+      <div className="table" tabIndex={0} role="region" aria-label={tr('Ingresos y gastos mes a mes', 'Income and spending month by month')}>
         <table>
           <thead>
             <tr>
-              <th scope="col"><span className="sr-only">Concepto</span></th>
-              <th scope="col">Media</th>
+              <th scope="col"><span className="sr-only">{tr('Concepto', 'Item')}</span></th>
+              <th scope="col">{tr('Media', 'Average')}</th>
               <th scope="col">Total</th>
               {slots.map((slot) => <th key={slot.id} scope="col">{slotShort(slot)}</th>)}
             </tr>
           </thead>
           <tbody>
-            <tr className="strong">{opener('in', 'Ingresos')}{cells(rows.totals.income, { kind: 'in', id: '' })}</tr>
+            <tr className="strong">{opener('in', tr('Ingresos', 'Income'))}{cells(rows.totals.income, { kind: 'in', id: '' })}</tr>
             {open.includes('in') && rows.income.map((row) => line(row, { kind: 'payer', id: row.id }, `in ${row.id}`))}
-            <tr className="strong"><th scope="row">Gastos</th>{cells(rows.totals.spending, { kind: 'out', id: '' })}</tr>
+            <tr className="strong"><th scope="row">{tr('Gastos', 'Spending')}</th>{cells(rows.totals.spending, { kind: 'out', id: '' })}</tr>
             {groups(rows.spending)}
-            <tr className="strong"><th scope="row">Ahorrado</th>{cells(rows.totals.net, { kind: 'net', id: '' })}</tr>
-            {rows.aside.length > 0 && <tr className="strong"><th scope="row">Aparte del gasto</th>{cells(rows.totals.aside, null)}</tr>}
+            <tr className="strong"><th scope="row">{tr('Ahorrado', 'Saved')}</th>{cells(rows.totals.net, { kind: 'net', id: '' })}</tr>
+            {rows.aside.length > 0 && <tr className="strong"><th scope="row">{tr('Aparte del gasto', 'Set aside')}</th>{cells(rows.totals.aside, null)}</tr>}
             {groups(rows.aside, true)}
           </tbody>
         </table>
